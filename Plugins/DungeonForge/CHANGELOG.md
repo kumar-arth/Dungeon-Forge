@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.2 — Unreal Engine 5.9
+- **PCG thread safety & actor selector:** Pinned `FPCGDungeonForgeSamplerElement` to the main thread (`CanExecuteOnlyOnMainThread()`) and added `TargetActorTag` to target a specific `ADungeonForgeActor` when multiple exist in a level.
+- **Spawned actor attachment & cleanup:** Attached spawned lights, boss lights, gates, markers, boss previews, and baked actors to `RootScene` (with `Owner`), cleaned them up on `Destroyed()`, and detached/cleared ownership in `DetachBakedActors()`.
+- **Full `ClearDungeon()` reset:** Cleared `CachedLayout`, `CachedBossConfigOrder`, and any legacy orphaned dynamic ISMCs.
+- **Accurate Override Volumes:** Used per-cell `EncompassesPoint` sampling for `BlockMazeCarving` (fixing rotated volumes), tested wall edges and elevated volume footprints for `PreserveManualGeometry`, and ignored volumes completely above/below `[ActorZ, ActorZ + WallHeight]`.
+- **Wall thickness, boss torches & theme lighting:** Projected wall mesh thickness through `RotationOffset.Yaw` in `GetEffectiveWallHalfThickness()`, added `PerimeterTorchIntervalTiles` (default `2`) to prevent oversized light counts in large boss rooms, greyed out Theme-overridden corridor light sliders via `EditCondition`, and refreshed lights live when `ThemeAsset` changes.
+- **Studio tab polish:** Added **`Sync from Actor`**, **`Detach`**, `TileSize`, `WallHeight`, and `MaxStraightRun` controls, and updated **`Build 3D in Level`** to preserve newer Details-panel edits on existing actors.
+- **Expanded JSON export:** Added `shortestPathCells`, `criticalChokepoints`, `sectorBounds`, and boss `entranceDoorCell`/`exitDoorCell`.
+- **Testing & CI:** Added `DungeonForge.Actor.PCGJsonAndClearWorkflow` (8/8 tests passing), verified `Game` target and standalone `RunUAT BuildPlugin` builds, and added `.github/workflows/ci.yml` for manifest/README/icon/version checks.
+
 ## 1.2.1 — Unreal Engine 5.9
 - **Fixed ceiling plane double-rotation:** Moved the default `180°` pitch rotation into the BasicShapes Plane fallback inside `ResolveSlot()` and removed the fragile `Contains("Plane")` check in `Build3DGeometry()`, preventing flipped ceilings when using `UDungeonThemeDataAsset` or custom meshes containing `"Plane"` in their name.
 - **Fixed `+ Override Volume` empty brush:** Initialized spawned `ADungeonOverrideVolume` actors with a `UCubeBuilder` brush via `UActorFactory::CreateBrushForVolumeActor()` so volumes have usable bounds immediately.

@@ -70,8 +70,11 @@ private:
 	TSharedPtr<SDungeonPreviewCanvas> PreviewCanvas;
 
 	int32 PreviewGridSize = 25;
+	float PreviewTileSize = 400.0f;
+	float PreviewWallHeight = 400.0f;
 	int32 PreviewSeed = 133742;
 	float PreviewTurnBias = 0.80f;
+	int32 PreviewMaxStraightRun = 2;
 	float PreviewLoopProb = 0.12f;
 	bool bPreviewSpawnCeiling = true;
 	bool bPreviewBossMode = false;
@@ -99,11 +102,13 @@ private:
 
 	// Button Handlers
 	FReply OnSpawnActorClicked();
+	FReply OnSyncFromActorClicked();
 	FReply OnSpawnOverrideVolumeClicked();
 	FReply OnRoll2DSeedClicked();
 	FReply OnBuild3DClicked();
 	FReply OnClear3DClicked();
 	FReply OnBakeActorsClicked();
+	FReply OnDetachActorsClicked();
 	FReply OnExportJsonClicked();
 
 	FText GetTargetActorStatusText() const;

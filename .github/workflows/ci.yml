@@ -1,0 +1,38 @@
+name: Repository Checks
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate JSON manifests
+        run: |
+          python3 -m json.tool DungeonForge.uproject > /dev/null
+          python3 -m json.tool Plugins/DungeonForge/DungeonForge.uplugin > /dev/null
+
+      - name: Verify README copies match
+        run: diff -u README.md Plugins/DungeonForge/README.md
+
+      - name: Verify plugin icon exists
+        run: test -s Plugins/DungeonForge/Resources/Icon128.png
+
+      - name: Verify version parity between .uplugin and README badge
+        run: |
+          python3 - <<'EOF'
+          import json, re, sys
+          with open("Plugins/DungeonForge/DungeonForge.uplugin", "r", encoding="utf-8") as f:
+              ver = json.load(f)["VersionName"]
+          with open("README.md", "r", encoding="utf-8") as f:
+              readme = f.read()
+          badge = f"Version-{ver}-"
+          if badge not in readme:
+              sys.exit(f"README badge missing '{badge}'")
+          print(f"Version parity OK: {ver}")
+          EOF

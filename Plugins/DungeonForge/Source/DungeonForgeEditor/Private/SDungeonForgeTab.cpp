@@ -404,8 +404,16 @@ void SDungeonForgeTab::Construct(const FArguments& InArgs)
 							[
 								SNew(SButton)
 								.HAlign(HAlign_Center)
-								.Text(LOCTEXT("SpawnActorBtn", "Find / Spawn Generator"))
+								.Text(LOCTEXT("SpawnActorBtn", "Find / Spawn"))
 								.OnClicked(this, &SDungeonForgeTab::OnSpawnActorClicked)
+							]
+							+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(0, 0, 4, 0)
+							[
+								SNew(SButton)
+								.HAlign(HAlign_Center)
+								.Text(LOCTEXT("SyncActorBtn", "Sync from Actor"))
+								.ToolTipText(LOCTEXT("SyncActorTip", "Pull latest properties from the active ADungeonForgeActor Details panel"))
+								.OnClicked(this, &SDungeonForgeTab::OnSyncFromActorClicked)
 							]
 							+ SHorizontalBox::Slot().FillWidth(1.0f)
 							[
@@ -466,6 +474,72 @@ void SDungeonForgeTab::Construct(const FArguments& InArgs)
 									{
 										Act->Modify();
 										Act->GridSize = Val;
+									}
+									Refresh2DPreviewOnly();
+								})
+							]
+						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
+						[
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot().FillWidth(0.45f).VAlign(VAlign_Center)
+							[ SNew(STextBlock).Text(LOCTEXT("LblTileSize", "Tile Size (cm)")) ]
+							+ SHorizontalBox::Slot().FillWidth(0.55f)
+							[
+								SNew(SSpinBox<float>)
+								.MinValue(100.0f).MaxValue(2000.0f).Delta(25.0f)
+								.Value_Lambda([this]() { return PreviewTileSize; })
+								.OnValueChanged_Lambda([this](float Val)
+								{
+									PreviewTileSize = Val;
+									if (ADungeonForgeActor* Act = ActiveActor.Get())
+									{
+										Act->Modify();
+										Act->TileSize = Val;
+									}
+									Refresh2DPreviewOnly();
+								})
+							]
+						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
+						[
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot().FillWidth(0.45f).VAlign(VAlign_Center)
+							[ SNew(STextBlock).Text(LOCTEXT("LblWallHeight", "Wall Height (cm)")) ]
+							+ SHorizontalBox::Slot().FillWidth(0.55f)
+							[
+								SNew(SSpinBox<float>)
+								.MinValue(100.0f).MaxValue(2000.0f).Delta(25.0f)
+								.Value_Lambda([this]() { return PreviewWallHeight; })
+								.OnValueChanged_Lambda([this](float Val)
+								{
+									PreviewWallHeight = Val;
+									if (ADungeonForgeActor* Act = ActiveActor.Get())
+									{
+										Act->Modify();
+										Act->WallHeight = Val;
+									}
+									Refresh2DPreviewOnly();
+								})
+							]
+						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
+						[
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot().FillWidth(0.45f).VAlign(VAlign_Center)
+							[ SNew(STextBlock).Text(LOCTEXT("LblMaxStraight", "Max Straight Run")) ]
+							+ SHorizontalBox::Slot().FillWidth(0.55f)
+							[
+								SNew(SSpinBox<int32>)
+								.MinValue(0).MaxValue(8)
+								.Value_Lambda([this]() { return PreviewMaxStraightRun; })
+								.OnValueChanged_Lambda([this](int32 Val)
+								{
+									PreviewMaxStraightRun = Val;
+									if (ADungeonForgeActor* Act = ActiveActor.Get())
+									{
+										Act->Modify();
+										Act->MaxStraightRun = Val;
 									}
 									Refresh2DPreviewOnly();
 								})
@@ -850,9 +924,11 @@ void SDungeonForgeTab::Construct(const FArguments& InArgs)
 						+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(0, 0, 4, 0)
 						[ SNew(SButton).HAlign(HAlign_Center).Text(LOCTEXT("Clear3DBtn", "Clear 3D")).OnClicked(this, &SDungeonForgeTab::OnClear3DClicked) ]
 						+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(0, 0, 4, 0)
-						[ SNew(SButton).HAlign(HAlign_Center).Text(LOCTEXT("Bake3DBtn", "Bake StaticMeshes")).OnClicked(this, &SDungeonForgeTab::OnBakeActorsClicked) ]
+						[ SNew(SButton).HAlign(HAlign_Center).Text(LOCTEXT("Bake3DBtn", "Bake")).OnClicked(this, &SDungeonForgeTab::OnBakeActorsClicked) ]
+						+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(0, 0, 4, 0)
+						[ SNew(SButton).HAlign(HAlign_Center).Text(LOCTEXT("Detach3DBtn", "Detach")).ToolTipText(LOCTEXT("Detach3DTip", "Detach baked actors and lights so future regenerations never overwrite manual edits")).OnClicked(this, &SDungeonForgeTab::OnDetachActorsClicked) ]
 						+ SHorizontalBox::Slot().FillWidth(1.0f)
-						[ SNew(SButton).HAlign(HAlign_Center).Text(LOCTEXT("ExportJsonBtn", "Export JSON...")).OnClicked(this, &SDungeonForgeTab::OnExportJsonClicked) ]
+						[ SNew(SButton).HAlign(HAlign_Center).Text(LOCTEXT("ExportJsonBtn", "Export JSON")).OnClicked(this, &SDungeonForgeTab::OnExportJsonClicked) ]
 					]
 				]
 
@@ -933,8 +1009,11 @@ void SDungeonForgeTab::SyncFromActor()
 	if (ADungeonForgeActor* Act = ActiveActor.Get())
 	{
 		PreviewGridSize = Act->GridSize;
+		PreviewTileSize = Act->TileSize;
+		PreviewWallHeight = Act->WallHeight;
 		PreviewSeed = Act->Seed;
 		PreviewTurnBias = Act->TurnBias;
+		PreviewMaxStraightRun = Act->MaxStraightRun;
 		PreviewLoopProb = Act->LoopProbability;
 		bPreviewSpawnCeiling = Act->bSpawnCeiling;
 		bPreviewBossMode = Act->bEnableBossRooms;
@@ -965,8 +1044,11 @@ void SDungeonForgeTab::ApplySettingsToActor(ADungeonForgeActor* Act)
 
 	Act->Modify();
 	Act->GridSize = PreviewGridSize;
+	Act->TileSize = PreviewTileSize;
+	Act->WallHeight = PreviewWallHeight;
 	Act->Seed = PreviewSeed;
 	Act->TurnBias = PreviewTurnBias;
+	Act->MaxStraightRun = PreviewMaxStraightRun;
 	Act->LoopProbability = PreviewLoopProb;
 	Act->bSpawnCeiling = bPreviewSpawnCeiling;
 	Act->bEnableBossRooms = bPreviewBossMode;
@@ -1011,8 +1093,11 @@ void SDungeonForgeTab::Refresh2DPreviewOnly()
 	}
 
 	Params.GridSize = PreviewGridSize;
+	Params.TileSize = PreviewTileSize;
+	Params.WallHeight = PreviewWallHeight;
 	Params.Seed = PreviewSeed;
 	Params.TurnBias = PreviewTurnBias;
+	Params.MaxStraightRun = PreviewMaxStraightRun;
 	Params.LoopProbability = PreviewLoopProb;
 	Params.bEnableBossRooms = bPreviewBossMode;
 
@@ -1063,6 +1148,16 @@ FReply SDungeonForgeTab::OnSpawnActorClicked()
 	return FReply::Handled();
 }
 
+FReply SDungeonForgeTab::OnSyncFromActorClicked()
+{
+	if (FindOrRefreshActiveActor())
+	{
+		SyncFromActor();
+		Refresh2DPreviewOnly();
+	}
+	return FReply::Handled();
+}
+
 FReply SDungeonForgeTab::OnSpawnOverrideVolumeClicked()
 {
 	if (GEditor)
@@ -1106,15 +1201,23 @@ FReply SDungeonForgeTab::OnRoll2DSeedClicked()
 
 FReply SDungeonForgeTab::OnBuild3DClicked()
 {
-	if (!FindOrRefreshActiveActor())
+	const bool bHadActor = (FindOrRefreshActiveActor() != nullptr);
+	if (!bHadActor)
 	{
 		OnSpawnActorClicked();
 	}
 	if (ADungeonForgeActor* Act = ActiveActor.Get())
 	{
 		const FScopedTransaction Transaction(LOCTEXT("TxStudioBuild3D", "Build 3D DungeonForge Geometry"));
-		ApplySettingsToActor(Act);
+		Act->Modify();
+		// Only push cached tab settings when spawning a fresh actor; existing actors already receive live edits from each control
+		// and may have newer changes made in the Details panel.
+		if (!bHadActor)
+		{
+			ApplySettingsToActor(Act);
+		}
 		Act->GenerateDungeon();
+		SyncFromActor();
 		LivePreviewLayout = Act->CachedLayout;
 		if (PreviewCanvas.IsValid())
 		{
@@ -1143,6 +1246,17 @@ FReply SDungeonForgeTab::OnBakeActorsClicked()
 		const FScopedTransaction Transaction(LOCTEXT("TxStudioBake", "Bake DungeonForge Instances"));
 		Act->Modify();
 		Act->BakeToStaticMeshActors();
+	}
+	return FReply::Handled();
+}
+
+FReply SDungeonForgeTab::OnDetachActorsClicked()
+{
+	if (ADungeonForgeActor* Act = FindOrRefreshActiveActor())
+	{
+		const FScopedTransaction Transaction(LOCTEXT("TxStudioDetach", "Detach DungeonForge Manual Edits"));
+		Act->Modify();
+		Act->DetachBakedActors();
 	}
 	return FReply::Handled();
 }

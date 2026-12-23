@@ -42,12 +42,19 @@ bool FPCGDungeonForgeSamplerElement::ExecuteInternal(FPCGContext* Context) const
 	}
 
 	ADungeonForgeActor* DungeonActor = Cast<ADungeonForgeActor>(OwnerActor);
+	if (DungeonActor && !Settings->TargetActorTag.IsNone() && !DungeonActor->ActorHasTag(Settings->TargetActorTag))
+	{
+		DungeonActor = nullptr;
+	}
 	if (!DungeonActor && OwnerActor && OwnerActor->GetWorld())
 	{
 		for (TActorIterator<ADungeonForgeActor> It(OwnerActor->GetWorld()); It; ++It)
 		{
-			DungeonActor = *It;
-			break;
+			if (Settings->TargetActorTag.IsNone() || It->ActorHasTag(Settings->TargetActorTag))
+			{
+				DungeonActor = *It;
+				break;
+			}
 		}
 	}
 

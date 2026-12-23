@@ -40,6 +40,7 @@ public:
 
 	virtual void BeginPlay() override;
 	virtual void OnConstruction(const FTransform& Transform) override;
+	virtual void Destroyed() override;
 
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
@@ -198,7 +199,7 @@ public:
 	bool bOverrideThemeLighting = false;
 
 	/** Wall-mounted torches/sconces (two-pass alternating placement with dark-zone fill) or ceiling center grid. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DungeonForge|Lighting", meta = (EditCondition = "bSpawnCorridorLights"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DungeonForge|Lighting", meta = (EditCondition = "bSpawnCorridorLights && (ThemeAsset == nullptr || bOverrideThemeLighting)"))
 	EDungeonLightMountMode LightMountMode = EDungeonLightMountMode::WallMounted;
 
 	/** Optional Blueprint torch/light actor override (takes priority over ThemeAsset and CorridorLightMeshOverride). */
@@ -210,57 +211,57 @@ public:
 	FDungeonMeshSlot CorridorLightMeshOverride;
 
 	/** Push Color/Intensity/Radius/Shadow/DrawDistance overrides onto UPointLightComponents inside custom torch actors. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DungeonForge|Lighting", meta = (EditCondition = "bSpawnCorridorLights"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DungeonForge|Lighting", meta = (EditCondition = "bSpawnCorridorLights && (ThemeAsset == nullptr || bOverrideThemeLighting)"))
 	bool bApplyLightOverridesToCustomActor = true;
 
 	/** Grid spacing used in CeilingCenter mode. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DungeonForge|Lighting", meta = (ClampMin = "1", ClampMax = "16", EditCondition = "bSpawnCorridorLights && LightMountMode == EDungeonLightMountMode::CeilingCenter"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DungeonForge|Lighting", meta = (ClampMin = "1", ClampMax = "16", EditCondition = "bSpawnCorridorLights && (ThemeAsset == nullptr || bOverrideThemeLighting) && LightMountMode == EDungeonLightMountMode::CeilingCenter"))
 	int32 LightIntervalInTiles = 4;
 
 	/** Minimum spacing between wall-mounted torches (in TileSize multiples) to prevent corner stacking. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DungeonForge|Lighting", meta = (ClampMin = "0.5", ClampMax = "8.0", EditCondition = "bSpawnCorridorLights && LightMountMode == EDungeonLightMountMode::WallMounted"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DungeonForge|Lighting", meta = (ClampMin = "0.5", ClampMax = "8.0", EditCondition = "bSpawnCorridorLights && (ThemeAsset == nullptr || bOverrideThemeLighting) && LightMountMode == EDungeonLightMountMode::WallMounted"))
 	float MinLightSpacingTiles = 1.0f;
 
 	/** Pass 2 dark-zone elimination: ensures every playable corridor tile has a light within MaxUnlitDistanceTiles. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DungeonForge|Lighting", meta = (EditCondition = "bSpawnCorridorLights && LightMountMode == EDungeonLightMountMode::WallMounted"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DungeonForge|Lighting", meta = (EditCondition = "bSpawnCorridorLights && (ThemeAsset == nullptr || bOverrideThemeLighting) && LightMountMode == EDungeonLightMountMode::WallMounted"))
 	bool bFillDarkZones = true;
 
 	/** Max distance (in TileSize multiples) allowed from a corridor cell center to the nearest light during dark-zone fill. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DungeonForge|Lighting", meta = (ClampMin = "1.0", ClampMax = "10.0", EditCondition = "bSpawnCorridorLights && LightMountMode == EDungeonLightMountMode::WallMounted && bFillDarkZones"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DungeonForge|Lighting", meta = (ClampMin = "1.0", ClampMax = "10.0", EditCondition = "bSpawnCorridorLights && (ThemeAsset == nullptr || bOverrideThemeLighting) && LightMountMode == EDungeonLightMountMode::WallMounted && bFillDarkZones"))
 	float MaxUnlitDistanceTiles = 2.5f;
 
 	/** Mount height as a fraction of WallHeight (0.65 = wall sconce height). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DungeonForge|Lighting", meta = (ClampMin = "0.15", ClampMax = "0.98", EditCondition = "bSpawnCorridorLights"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DungeonForge|Lighting", meta = (ClampMin = "0.15", ClampMax = "0.98", EditCondition = "bSpawnCorridorLights && (ThemeAsset == nullptr || bOverrideThemeLighting)"))
 	float LightMountHeightRatio = 0.65f;
 
 	/** Distance in cm pushed inward from the inner wall face so sconces sit flush without clipping. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DungeonForge|Lighting", meta = (ClampMin = "-50.0", ClampMax = "100.0", EditCondition = "bSpawnCorridorLights && LightMountMode == EDungeonLightMountMode::WallMounted"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DungeonForge|Lighting", meta = (ClampMin = "-50.0", ClampMax = "100.0", EditCondition = "bSpawnCorridorLights && (ThemeAsset == nullptr || bOverrideThemeLighting) && LightMountMode == EDungeonLightMountMode::WallMounted"))
 	float LightWallOffset = 8.0f;
 
 	/** Local offset (cm) from the mounted fixture to the default point light bulb/flame tip (+X faces into corridor). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DungeonForge|Lighting", meta = (EditCondition = "bSpawnCorridorLights"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DungeonForge|Lighting", meta = (EditCondition = "bSpawnCorridorLights && (ThemeAsset == nullptr || bOverrideThemeLighting)"))
 	FVector LightEmissionOffset = FVector(18.0f, 0.0f, 18.0f);
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DungeonForge|Lighting", meta = (EditCondition = "bSpawnCorridorLights"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DungeonForge|Lighting", meta = (EditCondition = "bSpawnCorridorLights && (ThemeAsset == nullptr || bOverrideThemeLighting)"))
 	FLinearColor CorridorLightColor = FLinearColor(1.0f, 0.68f, 0.34f, 1.0f);
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DungeonForge|Lighting", meta = (ClampMin = "0.0", ClampMax = "25000.0", EditCondition = "bSpawnCorridorLights"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DungeonForge|Lighting", meta = (ClampMin = "0.0", ClampMax = "25000.0", EditCondition = "bSpawnCorridorLights && (ThemeAsset == nullptr || bOverrideThemeLighting)"))
 	float CorridorLightIntensity = 3500.0f;
 
 	/** Attenuation radius as a multiple of TileSize. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DungeonForge|Lighting", meta = (ClampMin = "0.5", ClampMax = "10.0", EditCondition = "bSpawnCorridorLights"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DungeonForge|Lighting", meta = (ClampMin = "0.5", ClampMax = "10.0", EditCondition = "bSpawnCorridorLights && (ThemeAsset == nullptr || bOverrideThemeLighting)"))
 	float LightAttenuationRadiusMultiplier = 2.4f;
 
 	/** Point light source radius (cm) to soften harsh hotspots on adjacent walls. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DungeonForge|Lighting", meta = (ClampMin = "0.0", ClampMax = "100.0", EditCondition = "bSpawnCorridorLights"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DungeonForge|Lighting", meta = (ClampMin = "0.0", ClampMax = "100.0", EditCondition = "bSpawnCorridorLights && (ThemeAsset == nullptr || bOverrideThemeLighting)"))
 	float LightSourceRadius = 18.0f;
 
 	/** Whether corridor lights cast dynamic shadows (off by default for performance). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DungeonForge|Lighting", meta = (EditCondition = "bSpawnCorridorLights"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DungeonForge|Lighting", meta = (EditCondition = "bSpawnCorridorLights && (ThemeAsset == nullptr || bOverrideThemeLighting)"))
 	bool bCorridorLightsCastShadows = false;
 
 	/** Distance culling for corridor lights (cm). 0 disables culling. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DungeonForge|Lighting", meta = (ClampMin = "0.0", ClampMax = "20000.0", EditCondition = "bSpawnCorridorLights"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DungeonForge|Lighting", meta = (ClampMin = "0.0", ClampMax = "20000.0", EditCondition = "bSpawnCorridorLights && (ThemeAsset == nullptr || bOverrideThemeLighting)"))
 	float LightMaxDrawDistance = 4500.0f;
 
 	/** Use Engine BasicShapes as fallback if no Theme or custom mesh is provided. */
@@ -378,6 +379,7 @@ private:
 	void ClearBakedLightFixtures(bool bBossFixtures);
 	void BakeLightFixtureISMCs(bool bBossFixtures);
 	void UpdateISMCTelemetry();
+	void AttachSpawnedActor(AActor* Act) const;
 	UInstancedStaticMeshComponent* GetOrCreateFixtureISMC(const FDungeonMeshSlot& Slot, UStaticMesh*& OutMesh);
 	float GetEffectiveWallHalfThickness() const;
 	bool IsNearBossDoorway(const FVector& LocalPos, float MinDist) const;

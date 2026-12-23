@@ -37,6 +37,10 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings", meta = (PCG_Overridable))
 	bool bOnlyChokepoints = false;
 
+	/** Optional Actor Tag used to pick a specific ADungeonForgeActor when multiple exist in the level. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings", meta = (PCG_Overridable))
+	FName TargetActorTag = NAME_None;
+
 protected:
 	virtual TArray<FPCGPinProperties> InputPinProperties() const override { return TArray<FPCGPinProperties>(); }
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override { return Super::DefaultPointOutputPinProperties(); }
@@ -45,6 +49,9 @@ protected:
 
 class FPCGDungeonForgeSamplerElement : public IPCGElement
 {
+public:
+	virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const override { return true; }
+
 protected:
 	virtual bool ExecuteInternal(FPCGContext* Context) const override;
 };

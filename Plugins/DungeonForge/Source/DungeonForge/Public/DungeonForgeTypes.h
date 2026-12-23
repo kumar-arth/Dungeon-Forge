@@ -155,6 +155,10 @@ struct DUNGEONFORGE_API FDungeonBossRoomConfig
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "BossRoom|Lighting")
 	bool bSpawnPerimeterWallTorches = true;
 
+	/** Tile spacing between perimeter wall torches (1 = every wall tile, 2 = every other wall tile). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "BossRoom|Lighting", meta = (ClampMin = "1", ClampMax = "6", EditCondition = "bSpawnPerimeterWallTorches"))
+	int32 PerimeterTorchIntervalTiles = 2;
+
 	/** Optional custom Blueprint torch/sconce/brazier actor for this boss room's wall torches (falls back to corridor/Theme actor). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "BossRoom|Lighting", meta = (EditCondition = "bSpawnPerimeterWallTorches"))
 	TSubclassOf<AActor> BossLightActorOverride;

@@ -1,5 +1,7 @@
 #include "Misc/AutomationTest.h"
 #include "DungeonLayoutSolver.h"
+#include "DungeonForgeActor.h"
+#include "Engine/World.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -513,6 +515,70 @@ bool FDungeonForgeBossOverrideVolumeBlockTest::RunTest(const FString& Parameters
 		}
 	}
 
+	return true;
+}
+
+// -----------------------------------------------------------------------------
+// Test 8: Actor Generation, PCG Samples, Expanded JSON & ClearDungeon Reset
+// -----------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDungeonForgeActorWorkflowTest,
+	"DungeonForge.Actor.PCGJsonAndClearWorkflow",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDungeonForgeActorWorkflowTest::RunTest(const FString& Parameters)
+{
+	UWorld* TestWorld = UWorld::CreateWorld(EWorldType::Editor, false, FName(TEXT("DungeonForgeTestWorld")));
+	TestNotNull(TEXT("Transient test world created"), TestWorld);
+	if (!TestWorld)
+	{
+		return false;
+	}
+
+	ADungeonForgeActor* Actor = TestWorld->SpawnActor<ADungeonForgeActor>();
+	TestNotNull(TEXT("ADungeonForgeActor spawned"), Actor);
+	if (Actor)
+	{
+		Actor->GridSize = 19;
+		Actor->Seed = 54321;
+		Actor->bEnableBossRooms = true;
+		FDungeonBossRoomConfig BossCfg;
+		BossCfg.RoomName = TEXT("TestVault");
+		BossCfg.ArenaSizeInTiles = 5;
+		BossCfg.PerimeterTorchIntervalTiles = 2;
+		Actor->BossRooms.Add(BossCfg);
+
+		Actor->GenerateDungeon();
+
+		TestTrue(TEXT("CachedLayout solved"), Actor->CachedLayout.GridSize == 19);
+		TestTrue(TEXT("Boss mode active"), Actor->CachedLayout.bBossModeUsed);
+		TestTrue(TEXT("ISMC instances generated"), Actor->CachedLayout.Stats.TotalISMInstances > 0);
+		TestTrue(TEXT("Start to Exit reachable"), Actor->CachedLayout.Stats.bStartToExitReachable);
+
+		const TArray<FDungeonPCGCellSample> Samples = Actor->GetPCGCellSamples();
+		TestEqual(TEXT("PCG sample count matches walkable cells"), Samples.Num(), Actor->CachedLayout.Stats.WalkableCells);
+
+		const FString Json = FDungeonLayoutSolver::SerializeToJson(Actor->CachedLayout);
+		TestTrue(TEXT("JSON includes shortestPathCells"), Json.Contains(TEXT("shortestPathCells")));
+		TestTrue(TEXT("JSON includes criticalChokepoints"), Json.Contains(TEXT("criticalChokepoints")));
+		TestTrue(TEXT("JSON includes sectorBounds"), Json.Contains(TEXT("sectorBounds")));
+		TestTrue(TEXT("JSON includes entranceDoorCell"), Json.Contains(TEXT("entranceDoorCell")));
+		TestTrue(TEXT("JSON includes exitDoorCell"), Json.Contains(TEXT("exitDoorCell")));
+
+		// Verify spawned lights are attached to the generator
+		TArray<AActor*> AttachedActors;
+		Actor->GetAttachedActors(AttachedActors);
+		TestTrue(TEXT("Spawned lights/actors are attached to ADungeonForgeActor"), AttachedActors.Num() > 0);
+
+		Actor->ClearDungeon();
+		TestEqual(TEXT("ClearDungeon resets CachedLayout.GridSize"), Actor->CachedLayout.GridSize, 0);
+		Actor->GetAttachedActors(AttachedActors);
+		TestEqual(TEXT("ClearDungeon destroys attached actors"), AttachedActors.Num(), 0);
+
+		TestWorld->EditorDestroyActor(Actor, false);
+	}
+
+	TestWorld->DestroyWorld(false);
 	return true;
 }
 

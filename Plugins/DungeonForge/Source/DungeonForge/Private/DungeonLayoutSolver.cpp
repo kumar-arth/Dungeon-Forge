@@ -1361,9 +1361,49 @@ FString FDungeonLayoutSolver::SerializeToJson(const FDungeonLayoutData& Layout)
 		RObj->SetNumberField(TEXT("originY"), Room.OriginY);
 		RObj->SetNumberField(TEXT("width"), Room.Width);
 		RObj->SetNumberField(TEXT("height"), Room.Height);
+		TSharedRef<FJsonObject> EnterObj = MakeShared<FJsonObject>();
+		EnterObj->SetNumberField(TEXT("x"), Room.EntranceDoorCell.X);
+		EnterObj->SetNumberField(TEXT("y"), Room.EntranceDoorCell.Y);
+		RObj->SetObjectField(TEXT("entranceDoorCell"), EnterObj);
+		TSharedRef<FJsonObject> ExitDoorObj = MakeShared<FJsonObject>();
+		ExitDoorObj->SetNumberField(TEXT("x"), Room.ExitDoorCell.X);
+		ExitDoorObj->SetNumberField(TEXT("y"), Room.ExitDoorCell.Y);
+		RObj->SetObjectField(TEXT("exitDoorCell"), ExitDoorObj);
 		RoomsArr.Add(MakeShared<FJsonValueObject>(RObj));
 	}
 	RootObj->SetArrayField(TEXT("bossRooms"), RoomsArr);
+
+	TArray<TSharedPtr<FJsonValue>> PathArr;
+	for (const FIntPoint& P : Layout.ShortestPathCells)
+	{
+		TSharedRef<FJsonObject> PObj = MakeShared<FJsonObject>();
+		PObj->SetNumberField(TEXT("x"), P.X);
+		PObj->SetNumberField(TEXT("y"), P.Y);
+		PathArr.Add(MakeShared<FJsonValueObject>(PObj));
+	}
+	RootObj->SetArrayField(TEXT("shortestPathCells"), PathArr);
+
+	TArray<TSharedPtr<FJsonValue>> ChokeArr;
+	for (const FIntPoint& CP : Layout.CriticalChokepoints)
+	{
+		TSharedRef<FJsonObject> CObj = MakeShared<FJsonObject>();
+		CObj->SetNumberField(TEXT("x"), CP.X);
+		CObj->SetNumberField(TEXT("y"), CP.Y);
+		ChokeArr.Add(MakeShared<FJsonValueObject>(CObj));
+	}
+	RootObj->SetArrayField(TEXT("criticalChokepoints"), ChokeArr);
+
+	TArray<TSharedPtr<FJsonValue>> SectorArr;
+	for (const FIntRect& Sec : Layout.SectorBounds)
+	{
+		TSharedRef<FJsonObject> SObj = MakeShared<FJsonObject>();
+		SObj->SetNumberField(TEXT("minX"), Sec.Min.X);
+		SObj->SetNumberField(TEXT("minY"), Sec.Min.Y);
+		SObj->SetNumberField(TEXT("maxX"), Sec.Max.X);
+		SObj->SetNumberField(TEXT("maxY"), Sec.Max.Y);
+		SectorArr.Add(MakeShared<FJsonValueObject>(SObj));
+	}
+	RootObj->SetArrayField(TEXT("sectorBounds"), SectorArr);
 
 	TArray<TSharedPtr<FJsonValue>> AsciiRows;
 	for (int32 Y = 0; Y < Layout.GridSize; ++Y)

@@ -64,6 +64,32 @@ void ADungeonForgeActor::OnConstruction(const FTransform& Transform)
 	Super::OnConstruction(Transform);
 }
 
+void ADungeonForgeActor::Destroyed()
+{
+	if (!GExitPurge)
+	{
+		UWorld* World = GetWorld();
+		if (World && !World->bIsTearingDown)
+		{
+			ClearBossLights();
+			ClearCorridorLights();
+			ClearSpawnedAuxiliaryActors();
+			ClearBakedActors();
+		}
+	}
+	Super::Destroyed();
+}
+
+void ADungeonForgeActor::AttachSpawnedActor(AActor* Act) const
+{
+	if (!IsValid(Act) || !RootScene)
+	{
+		return;
+	}
+	Act->SetOwner(const_cast<ADungeonForgeActor*>(this));
+	Act->AttachToComponent(RootScene, FAttachmentTransformRules::KeepWorldTransform);
+}
+
 #if WITH_EDITOR
 void ADungeonForgeActor::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
 {
@@ -98,6 +124,7 @@ void ADungeonForgeActor::PostEditChangeChainProperty(FPropertyChangedChainEvent&
 				else if (Name == GET_MEMBER_NAME_CHECKED(FDungeonBossRoomConfig, bSpawnArenaLight) ||
 					Name == GET_MEMBER_NAME_CHECKED(FDungeonBossRoomConfig, bSpawnQuadrantLights) ||
 					Name == GET_MEMBER_NAME_CHECKED(FDungeonBossRoomConfig, bSpawnPerimeterWallTorches) ||
+					Name == GET_MEMBER_NAME_CHECKED(FDungeonBossRoomConfig, PerimeterTorchIntervalTiles) ||
 					Name == GET_MEMBER_NAME_CHECKED(FDungeonBossRoomConfig, BossLightActorOverride) ||
 					Name == GET_MEMBER_NAME_CHECKED(FDungeonBossRoomConfig, BossLightMeshOverride) ||
 					Name == GET_MEMBER_NAME_CHECKED(FDungeonBossRoomConfig, BossLightEmissionOffset) ||
@@ -221,6 +248,14 @@ void ADungeonForgeActor::PostEditChangeProperty(FPropertyChangedEvent& PropertyC
 		}
 	}
 
+	if (PropName == GET_MEMBER_NAME_CHECKED(ADungeonForgeActor, ThemeAsset) &&
+		!bAutoRegenerateInEditor && CachedLayout.GridSize > 0)
+	{
+		RebuildCorridorLights();
+		RebuildBossLights();
+		return;
+	}
+
 	// Toggling individual editable actors ON immediately bakes existing ISMCs without re-solving
 	if (PropName == GET_MEMBER_NAME_CHECKED(ADungeonForgeActor, bSpawnAsIndividualActors) &&
 		bSpawnAsIndividualActors && CachedLayout.GridSize > 0)
@@ -289,7 +324,17 @@ FDungeonLayoutParams ADungeonForgeActor::BuildLayoutParams() const
 	{
 		const int32 RawGrid = FMath::Max(GridSize, 5);
 		const int32 EffectiveGrid = (RawGrid % 2 == 0) ? (RawGrid + 1) : RawGrid;
-		const FTransform InvXform = GetActorTransform().Inverse();
+		const FTransform& ActorXform = GetActorTransform();
+		const FTransform InvXform = ActorXform.Inverse();
+		const float ActorZ = ActorXform.GetLocation().Z;
+		const FVector2D SampleOffsets[5] = {
+			FVector2D(0.5f, 0.5f),
+			FVector2D(0.15f, 0.15f),
+			FVector2D(0.85f, 0.15f),
+			FVector2D(0.15f, 0.85f),
+			FVector2D(0.85f, 0.85f)
+		};
+
 		for (TActorIterator<ADungeonOverrideVolume> It(World); It; ++It)
 		{
 			const ADungeonOverrideVolume* Vol = *It;
@@ -303,6 +348,14 @@ FDungeonLayoutParams ADungeonForgeActor::BuildLayoutParams() const
 			{
 				continue;
 			}
+
+			// Skip volumes completely above or below the dungeon's vertical span
+			if (WorldBounds.Max.Z < ActorZ || WorldBounds.Min.Z > ActorZ + WallHeight)
+			{
+				continue;
+			}
+
+			const float ClampedMidZ = FMath::Clamp(WorldBounds.GetCenter().Z, ActorZ, ActorZ + WallHeight);
 			const FBox LocalBounds = WorldBounds.TransformBy(InvXform);
 			const int32 MinX = FMath::Max(1, FMath::FloorToInt(LocalBounds.Min.X / TileSize));
 			const int32 MaxX = FMath::Min(EffectiveGrid - 2, FMath::FloorToInt(LocalBounds.Max.X / TileSize));
@@ -313,7 +366,20 @@ FDungeonLayoutParams ADungeonForgeActor::BuildLayoutParams() const
 			{
 				for (int32 Y = MinY; Y <= MaxY; ++Y)
 				{
-					Params.VolumeBlockedCells.Add(FIntPoint(X, Y));
+					bool bInside = false;
+					for (const FVector2D& Off : SampleOffsets)
+					{
+						const FVector WorldPt = ActorXform.TransformPosition(FVector((X + Off.X) * TileSize, (Y + Off.Y) * TileSize, 0.0f));
+						if (Vol->EncompassesPoint(FVector(WorldPt.X, WorldPt.Y, ClampedMidZ)))
+						{
+							bInside = true;
+							break;
+						}
+					}
+					if (bInside)
+					{
+						Params.VolumeBlockedCells.Add(FIntPoint(X, Y));
+					}
 				}
 			}
 		}
@@ -405,6 +471,23 @@ void ADungeonForgeActor::ClearDungeon()
 	ClearCorridorLights();
 	ClearSpawnedAuxiliaryActors();
 	ClearBakedActors();
+
+	// Also clean up any legacy orphaned dynamic ISMCs from older saved maps
+	TInlineComponentArray<UInstancedStaticMeshComponent*> AllISMCs(this);
+	for (UInstancedStaticMeshComponent* Comp : AllISMCs)
+	{
+		if (Comp &&
+			(Comp->ComponentHasTag(TEXT("DF_DecorativeWall")) ||
+			 Comp->ComponentHasTag(TEXT("DF_Prop")) ||
+			 Comp->ComponentHasTag(TEXT("DF_LightFixture"))))
+		{
+			Comp->ClearInstances();
+			Comp->DestroyComponent();
+		}
+	}
+
+	CachedBossConfigOrder.Empty();
+	CachedLayout = FDungeonLayoutData();
 }
 
 void ADungeonForgeActor::ClearBossLights()
@@ -782,6 +865,10 @@ void ADungeonForgeActor::Build3DGeometry()
 				{
 					return;
 				}
+				if (IsWorldPointInsidePreserveVolume(GetActorTransform().TransformPosition(EdgeLocalPos)))
+				{
+					return;
+				}
 
 				// Open strictly 1 outer-perimeter wall segment at StartCell as the maze's single point of entry
 				const bool bIsOuterBorderEdge = (NX == 0 || NX == N - 1 || NY == 0 || NY == N - 1);
@@ -902,6 +989,7 @@ void ADungeonForgeActor::Build3DGeometry()
 #if WITH_EDITOR
 				Marker->SetActorLabel(Label);
 #endif
+				AttachSpawnedActor(Marker);
 				SpawnedAuxiliaryActors.Add(Marker);
 			}
 		}
@@ -924,13 +1012,21 @@ float ADungeonForgeActor::GetEffectiveWallHalfThickness() const
 	const FDungeonMeshSlot WallSlot = ResolveSlot(
 		WallOverride, ThemeAsset ? &ThemeAsset->WallMesh : nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
 	const FVector Size = WallISMC->GetStaticMesh()->GetBoundingBox().GetSize();
-	float ScaleY = WallSlot.CustomScale.Y;
-	if (WallSlot.bAutoFitToTile && Size.Y >= 80.0f)
+	FVector Scale = WallSlot.CustomScale;
+	if (WallSlot.bAutoFitToTile)
 	{
-		ScaleY *= (FallbackThickness / Size.Y);
+		const FVector SafeSize = Size.ComponentMax(FVector(1.0f));
+		Scale.X *= (TileSize / SafeSize.X);
+		if (Size.Y >= 80.0f)
+		{
+			Scale.Y *= (FallbackThickness / SafeSize.Y);
+		}
 	}
-	const float ActualThickness = FMath::Max(1.0f, Size.Y * ScaleY);
-	return ActualThickness * 0.5f;
+	const float ScaledX = FMath::Max(1.0f, Size.X * FMath::Abs(Scale.X));
+	const float ScaledY = FMath::Max(1.0f, Size.Y * FMath::Abs(Scale.Y));
+	const float YawRad = FMath::DegreesToRadians(WallSlot.RotationOffset.Yaw);
+	const float ProjectedThickness = FMath::Abs(FMath::Cos(YawRad)) * ScaledY + FMath::Abs(FMath::Sin(YawRad)) * ScaledX;
+	return FMath::Clamp(ProjectedThickness, 1.0f, TileSize * 0.45f) * 0.5f;
 }
 
 bool ADungeonForgeActor::IsNearBossDoorway(const FVector& LocalPos, float MinDist) const
@@ -1162,6 +1258,7 @@ void ADungeonForgeActor::SpawnCorridorLights()
 						DungeonForgeLightingInternal::ApplySettingsToPointLight(Comp, Cfg, TileSize);
 					}
 				}
+				AttachSpawnedActor(Act);
 				SpawnedLightActors.Add(Act);
 				PlacedLocalLocations.Add(MountLocalPos);
 			}
@@ -1193,6 +1290,7 @@ void ADungeonForgeActor::SpawnCorridorLights()
 				SpawnedLightActors.Num() + 1));
 #endif
 			DungeonForgeLightingInternal::ApplySettingsToPointLight(PtLight->PointLightComponent, Cfg, TileSize);
+			AttachSpawnedActor(PtLight);
 			SpawnedLightActors.Add(PtLight);
 			PlacedLocalLocations.Add(MountLocalPos);
 		}
@@ -1458,6 +1556,7 @@ void ADungeonForgeActor::SpawnBossRoomLights(const FDungeonRoomBounds& Bounds, c
 							ApplyPointLightValues(Comp, Cfg.BossTorchColor, Cfg.BossTorchIntensity, BossTorchRadius, Cfg.BossTorchSourceRadius, Cfg.bBossTorchesCastShadows);
 						}
 					}
+					AttachSpawnedActor(Act);
 					SpawnedBossLightActors.Add(Act);
 				}
 				return;
@@ -1482,13 +1581,20 @@ void ADungeonForgeActor::SpawnBossRoomLights(const FDungeonRoomBounds& Bounds, c
 				PtLight->SetActorLabel(FString::Printf(TEXT("DF_Boss%d_Torch_%d"), RoomIdx + 1, TorchCounter));
 #endif
 				ApplyPointLightValues(PtLight->PointLightComponent, Cfg.BossTorchColor, Cfg.BossTorchIntensity, BossTorchRadius, Cfg.BossTorchSourceRadius, Cfg.bBossTorchesCastShadows);
+				AttachSpawnedActor(PtLight);
 				SpawnedBossLightActors.Add(PtLight);
 			}
 		};
 
+		const int32 TorchStep = FMath::Max(1, Cfg.PerimeterTorchIntervalTiles);
+
 		// South wall (+Y inward, Yaw 90) & North wall (-Y inward, Yaw -90)
 		for (int32 X = Bounds.OriginX; X < Bounds.OriginX + Bounds.Width; ++X)
 		{
+			if ((X - Bounds.OriginX) % TorchStep != 0)
+			{
+				continue;
+			}
 			if (!CachedLayout.IsWalkable(X, Bounds.OriginY - 1))
 			{
 				TrySpawnBossTorch(FVector((X + 0.5f) * FTile, Bounds.OriginY * FTile + InwardDist, TorchMountZ), FRotator(0.0f, 90.0f, 0.0f));
@@ -1502,6 +1608,10 @@ void ADungeonForgeActor::SpawnBossRoomLights(const FDungeonRoomBounds& Bounds, c
 		// West wall (+X inward, Yaw 0) & East wall (-X inward, Yaw 180)
 		for (int32 Y = Bounds.OriginY; Y < Bounds.OriginY + Bounds.Height; ++Y)
 		{
+			if ((Y - Bounds.OriginY) % TorchStep != 0)
+			{
+				continue;
+			}
 			if (!CachedLayout.IsWalkable(Bounds.OriginX - 1, Y))
 			{
 				TrySpawnBossTorch(FVector(Bounds.OriginX * FTile + InwardDist, (Y + 0.5f) * FTile, TorchMountZ), FRotator(0.0f, 0.0f, 0.0f));
@@ -1548,6 +1658,7 @@ void ADungeonForgeActor::SpawnBossRoomLights(const FDungeonRoomBounds& Bounds, c
 							ApplyPointLightValues(Comp, Cfg.ArenaLightColor, Intensity, Radius, SourceRadius, Cfg.bArenaLightsCastShadows);
 						}
 					}
+					AttachSpawnedActor(Act);
 					SpawnedBossLightActors.Add(Act);
 				}
 				return;
@@ -1575,6 +1686,7 @@ void ADungeonForgeActor::SpawnBossRoomLights(const FDungeonRoomBounds& Bounds, c
 				ArenaLight->SetActorLabel(Label);
 #endif
 				ApplyPointLightValues(ArenaLight->PointLightComponent, Cfg.ArenaLightColor, Intensity, Radius, SourceRadius, Cfg.bArenaLightsCastShadows);
+				AttachSpawnedActor(ArenaLight);
 				SpawnedBossLightActors.Add(ArenaLight);
 			}
 		};
@@ -1760,6 +1872,7 @@ void ADungeonForgeActor::SpawnBossEntitiesAndGates()
 			const FVector EnterLoc = GridToWorldCenter(Bounds.EntranceDoorCell.X, Bounds.EntranceDoorCell.Y, 0.0f);
 			if (AActor* Gate = World->SpawnActor<AActor>(Cfg.EntranceGateClass, EnterLoc, FRotator::ZeroRotator, Params))
 			{
+				AttachSpawnedActor(Gate);
 				SpawnedAuxiliaryActors.Add(Gate);
 			}
 		}
@@ -1768,6 +1881,7 @@ void ADungeonForgeActor::SpawnBossEntitiesAndGates()
 			const FVector ExitLoc = GridToWorldCenter(Bounds.ExitDoorCell.X, Bounds.ExitDoorCell.Y, 0.0f);
 			if (AActor* Gate = World->SpawnActor<AActor>(Cfg.ExitGateClass, ExitLoc, FRotator::ZeroRotator, Params))
 			{
+				AttachSpawnedActor(Gate);
 				SpawnedAuxiliaryActors.Add(Gate);
 			}
 		}
@@ -1779,6 +1893,7 @@ void ADungeonForgeActor::SpawnBossEntitiesAndGates()
 			if (AActor* BossAct = World->SpawnActor<AActor>(Cfg.BossActorClass, BossLoc, Cfg.BossFacingOffset, Params))
 			{
 				BossAct->SetActorScale3D(Cfg.BossScale);
+				AttachSpawnedActor(BossAct);
 				SpawnedAuxiliaryActors.Add(BossAct);
 			}
 		}
@@ -1793,6 +1908,7 @@ void ADungeonForgeActor::SpawnBossEntitiesAndGates()
 #if WITH_EDITOR
 					PreviewBoss->SetActorLabel(FString::Printf(TEXT("BossPreview_%s"), *Cfg.RoomName.ToString()));
 #endif
+					AttachSpawnedActor(PreviewBoss);
 					SpawnedAuxiliaryActors.Add(PreviewBoss);
 				}
 			}
@@ -1812,6 +1928,7 @@ void ADungeonForgeActor::SpawnBossEntitiesAndGates()
 #if WITH_EDITOR
 					SkelHolder->SetActorLabel(FString::Printf(TEXT("BossPreview_%s"), *Cfg.RoomName.ToString()));
 #endif
+					AttachSpawnedActor(SkelHolder);
 					SpawnedAuxiliaryActors.Add(SkelHolder);
 				}
 			}
@@ -1904,6 +2021,7 @@ void ADungeonForgeActor::BakeToStaticMeshActors()
 				Baked->SetActorLabel(FString::Printf(TEXT("%s_%d"), Bucket.Prefix, LabelCounter));
 				Baked->SetFolderPath(FName(Bucket.Folder));
 #endif
+				AttachSpawnedActor(Baked);
 				BakedMeshActors.Add(Baked);
 				BakedCount++;
 			}
@@ -2000,6 +2118,7 @@ void ADungeonForgeActor::BakeLightFixtureISMCs(bool bBossFixtures)
 				Baked->SetActorLabel(FString::Printf(TEXT("%s_%d"), Prefix, Counter));
 				Baked->SetFolderPath(FName(TEXT("DungeonForge_Level/LightFixtures")));
 #endif
+				AttachSpawnedActor(Baked);
 				BakedMeshActors.Add(Baked);
 			}
 		}
@@ -2034,11 +2153,30 @@ void ADungeonForgeActor::UpdateISMCTelemetry()
 
 void ADungeonForgeActor::DetachBakedActors()
 {
-	const int32 TotalDetached = BakedMeshActors.Num() + SpawnedLightActors.Num() + SpawnedBossLightActors.Num() + SpawnedAuxiliaryActors.Num();
-	BakedMeshActors.Empty();
-	SpawnedLightActors.Empty();
-	SpawnedBossLightActors.Empty();
-	SpawnedAuxiliaryActors.Empty();
+	auto ReleaseArray = [](TArray<TWeakObjectPtr<AActor>>& Arr) -> int32
+	{
+		int32 Count = 0;
+		for (TWeakObjectPtr<AActor>& WeakAct : Arr)
+		{
+			if (AActor* Act = WeakAct.Get())
+			{
+				if (IsValid(Act))
+				{
+					Act->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+					Act->SetOwner(nullptr);
+					Count++;
+				}
+			}
+		}
+		Arr.Empty();
+		return Count;
+	};
+
+	const int32 TotalDetached =
+		ReleaseArray(BakedMeshActors) +
+		ReleaseArray(SpawnedLightActors) +
+		ReleaseArray(SpawnedBossLightActors) +
+		ReleaseArray(SpawnedAuxiliaryActors);
 	UE_LOG(LogDungeonForge, Log, TEXT("DungeonForge: Detached %d actors — your manual edits are now preserved across regenerations."), TotalDetached);
 }
 
@@ -2092,12 +2230,23 @@ bool ADungeonForgeActor::IsWorldPointInsidePreserveVolume(const FVector& WorldPo
 	const UWorld* World = GetWorld();
 	if (!World) return false;
 
+	const float ActorZ = GetActorLocation().Z;
 	for (TActorIterator<ADungeonOverrideVolume> It(World); It; ++It)
 	{
 		const ADungeonOverrideVolume* Vol = *It;
-		if (IsValid(Vol) && Vol->OverrideMode == EDungeonOverrideVolumeMode::PreserveManualGeometry)
+		if (!IsValid(Vol) || Vol->OverrideMode != EDungeonOverrideVolumeMode::PreserveManualGeometry)
 		{
-			if (Vol->EncompassesPoint(WorldPoint))
+			continue;
+		}
+		if (Vol->EncompassesPoint(WorldPoint))
+		{
+			return true;
+		}
+		const FBox VolBounds = Vol->GetComponentsBoundingBox(true);
+		if (VolBounds.IsValid && VolBounds.Max.Z >= ActorZ && VolBounds.Min.Z <= ActorZ + WallHeight)
+		{
+			const float ClampedMidZ = FMath::Clamp(VolBounds.GetCenter().Z, ActorZ, ActorZ + WallHeight);
+			if (Vol->EncompassesPoint(FVector(WorldPoint.X, WorldPoint.Y, ClampedMidZ)))
 			{
 				return true;
 			}
