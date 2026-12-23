@@ -1,0 +1,17 @@
+# Unreal Engine
+Binaries/
+DerivedDataCache/
+Intermediate/
+Saved/
+.vs/
+*.sln
+*.slnx
+*.suo
+*.user
+*.VC.db
+*.pdb
+*.obj
+*.dll
+*.lib
+.DS_Store
+Thumbs.db

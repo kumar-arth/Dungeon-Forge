@@ -1,0 +1,23 @@
+{
+	"FileVersion": 3,
+	"EngineAssociation": "5.9",
+	"Category": "Tools",
+	"Description": "DungeonForge - Standalone Procedural Dungeon & Maze Architecture Tool Portfolio Project",
+	"Modules": [
+		{
+			"Name": "DungeonForgeHost",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "PCG",
+			"Enabled": true
+		},
+		{
+			"Name": "DungeonForge",
+			"Enabled": true
+		}
+	]
+}

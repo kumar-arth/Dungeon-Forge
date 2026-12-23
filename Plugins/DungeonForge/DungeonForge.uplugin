@@ -1,0 +1,42 @@
+{
+	"FileVersion": 3,
+	"Version": 2,
+	"VersionName": "1.2.0",
+	"FriendlyName": "DungeonForge",
+	"Description": "Data-driven procedural maze & modular dungeon architecture tool featuring a live 2D Slate preview studio, BFS pacing heatmap, Tarjan chokepoint analysis, mandatory sequential boss-room chains, wall-mounted & arena lighting with custom light meshes/Blueprints, individual actor editing & baking, 3D Override Volumes, and a native UE5 PCG sampler node.",
+	"Category": "Level Design",
+	"CreatedBy": "Kumar Arth",
+	"CreatedByURL": "",
+	"DocsURL": "",
+	"MarketplaceURL": "",
+	"SupportURL": "",
+	"EngineVersion": "5.9.0",
+	"CanContainContent": false,
+	"IsBetaVersion": false,
+	"IsExperimentalVersion": false,
+	"Installed": false,
+	"Modules": [
+		{
+			"Name": "DungeonForge",
+			"Type": "Runtime",
+			"LoadingPhase": "Default",
+			"PlatformAllowList": [
+				"Win64"
+			]
+		},
+		{
+			"Name": "DungeonForgeEditor",
+			"Type": "Editor",
+			"LoadingPhase": "PostEngineInit",
+			"PlatformAllowList": [
+				"Win64"
+			]
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "PCG",
+			"Enabled": true
+		}
+	]
+}
