@@ -12,7 +12,44 @@
 ## Requirements
 
 - **Unreal Engine:** 5.9.0 (Win64)
+- **Toolchain (for building from source):** Visual Studio with C++ / Unreal Engine workload
 - **Plugin Dependency:** built-in `PCG` plugin (enabled automatically via `DungeonForge.uplugin`)
+
+---
+
+## Installation
+
+### Option 1 — Add to Your UE 5.9 Project (Recommended)
+1. Get the repository:
+   ```powershell
+   git clone https://github.com/kumar-arth/Dungeon-Forge.git
+   ```
+   *(Or click **Code → Download ZIP** on GitHub and extract it.)*
+2. Copy the `Plugins/DungeonForge` folder into your project's `Plugins` folder:
+   ```text
+   <YourProject>/Plugins/DungeonForge/
+   ```
+   *(Create the `Plugins` folder if it doesn't exist.)*
+3. If your project is **C++**: right-click `<YourProject>.uproject` → **Generate Visual Studio project files**, then open `<YourProject>.uproject` and click **Yes** when prompted to rebuild missing modules (or build the `Development Editor` target in Visual Studio).
+   *(If your project is **Blueprint-only**, either add a single empty C++ class in Unreal first, or use the pre-built plugin output from Option 2 below.)*
+4. In Unreal Editor, confirm **DungeonForge** is enabled under **Edit → Plugins**.
+
+### Option 2 — Install Pre-Built (Engine-Wide or Blueprint Projects)
+Build the plugin standalone once using Unreal Automation Tool:
+```powershell
+& "<UE_5.9_PATH>\Engine\Build\BatchFiles\RunUAT.bat" BuildPlugin `
+  -Plugin="<REPO_PATH>\Plugins\DungeonForge\DungeonForge.uplugin" `
+  -Package="<OUTPUT_DIR>\DungeonForge" `
+  -TargetPlatforms=Win64 -Rocket
+```
+Then copy `<OUTPUT_DIR>\DungeonForge` into either:
+- **A single project:** `<YourProject>\Plugins\DungeonForge`
+- **All UE 5.9 projects:** `<UE_5.9_PATH>\Engine\Plugins\Marketplace\DungeonForge`
+
+### Option 3 — Open the Included Host Project
+1. Clone or download `https://github.com/kumar-arth/Dungeon-Forge.git`.
+2. Right-click `DungeonForge.uproject` → **Generate Visual Studio project files**.
+3. Open `DungeonForge.uproject` and click **Yes** when Unreal prompts to rebuild modules.
 
 ---
 
