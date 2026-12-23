@@ -2,7 +2,7 @@
 	"FileVersion": 3,
 	"EngineAssociation": "5.9",
 	"Category": "Tools",
-	"Description": "DungeonForge - Standalone Procedural Dungeon & Maze Architecture Tool Portfolio Project",
+	"Description": "DungeonForge — Procedural maze & modular dungeon architecture plugin for Unreal Engine 5.9 with a live 2D Slate preview studio, BFS/Tarjan analytics, mandatory boss-room chains, wall-mounted & arena lighting, individual actor editing, Override Volumes, and UE5 PCG integration.",
 	"Modules": [
 		{
 			"Name": "DungeonForgeHost",
