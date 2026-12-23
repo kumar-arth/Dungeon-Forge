@@ -49,7 +49,8 @@ private:
 		FRandomStream& Rng,
 		int32 MinX, int32 MaxX,
 		int32 MinY, int32 MaxY,
-		const TSet<FIntPoint>* ProtectedCells = nullptr);
+		const TSet<FIntPoint>* ProtectedCells = nullptr,
+		const FIntPoint* SeedCell = nullptr);
 
 	static void InjectLoopsSafe(
 		FDungeonLayoutData& Layout,

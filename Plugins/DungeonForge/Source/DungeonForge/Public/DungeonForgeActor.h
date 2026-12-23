@@ -43,6 +43,7 @@ public:
 
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 #endif
 
@@ -332,30 +333,30 @@ protected:
 	TObjectPtr<UDungeonVisualizerComponent> VisualizerComp;
 
 	/** Dynamic ISMC pool created for weighted DecorativeWallVariants & DeadEndPropVariants. */
-	UPROPERTY(Transient)
+	UPROPERTY()
 	TArray<TObjectPtr<UInstancedStaticMeshComponent>> ExtraVariantISMCs;
 
 	/** Dynamic ISMC pool for custom boss-room light fixture meshes (wall sconces, chandeliers). */
-	UPROPERTY(Transient)
+	UPROPERTY()
 	TArray<TObjectPtr<UInstancedStaticMeshComponent>> ExtraLightFixtureISMCs;
 
-	/** Spawned actors (boss entities, gates, markers) tracked cleanly for ClearDungeon(). */
-	UPROPERTY(Transient)
+	/** Spawned actors (boss entities, gates, markers) tracked cleanly across save/reload for ClearDungeon(). */
+	UPROPERTY()
 	TArray<TWeakObjectPtr<AActor>> SpawnedAuxiliaryActors;
 
 	/** Spawned corridor light / torch actors tracked separately so lighting changes never rebuild geometry. */
-	UPROPERTY(Transient)
+	UPROPERTY()
 	TArray<TWeakObjectPtr<AActor>> SpawnedLightActors;
 
 	/** Spawned boss room light / torch actors tracked separately for instant live updates. */
-	UPROPERTY(Transient)
+	UPROPERTY()
 	TArray<TWeakObjectPtr<AActor>> SpawnedBossLightActors;
 
 	/** Cached boss room config order from the last generation (used by live boss light updates). */
-	UPROPERTY(Transient)
+	UPROPERTY()
 	TArray<int32> CachedBossConfigOrder;
 
-	UPROPERTY(Transient)
+	UPROPERTY()
 	TArray<TWeakObjectPtr<AActor>> BakedMeshActors;
 
 private:
@@ -374,8 +375,15 @@ private:
 	void ApplyLightingSettings();
 	void ClearCorridorLights();
 	void ClearSpawnedAuxiliaryActors();
+	void ClearBakedLightFixtures(bool bBossFixtures);
+	void BakeLightFixtureISMCs(bool bBossFixtures);
+	void UpdateISMCTelemetry();
 	UInstancedStaticMeshComponent* GetOrCreateFixtureISMC(const FDungeonMeshSlot& Slot, UStaticMesh*& OutMesh);
 	float GetEffectiveWallHalfThickness() const;
 	bool IsNearBossDoorway(const FVector& LocalPos, float MinDist) const;
 	bool IsWorldPointInsidePreserveVolume(const FVector& WorldPoint) const;
+
+#if WITH_EDITORONLY_DATA
+	bool bBossLightHandledInChain = false;
+#endif
 };

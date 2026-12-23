@@ -334,4 +334,186 @@ bool FDungeonForgeHeatmapAndChokepointTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// -----------------------------------------------------------------------------
+// Test 7: Boss Mode + Override Volume Blockers Splitting Later Sectors
+// -----------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDungeonForgeBossOverrideVolumeBlockTest,
+	"DungeonForge.Solver.BossModeOverrideVolumeBlockers",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDungeonForgeBossOverrideVolumeBlockTest::RunTest(const FString& Parameters)
+{
+	for (int32 s = 0; s < 10; ++s)
+	{
+		FDungeonLayoutParams Params;
+		Params.GridSize = 25;
+		Params.Seed = 44000 + s * 131;
+		Params.bEnableBossRooms = true;
+		Params.LoopProbability = 0.0f;
+		Params.RequestedArenaSizes = { 5, 5 };
+		Params.RequestedArenaNames = { TEXT("Boss_A"), TEXT("Boss_B") };
+
+		// Solve baseline to locate Sector 1 and Sector 2 interiors, then split them with BlockedVolume strips
+		FDungeonLayoutData BaseLayout;
+		TestTrue(TEXT("Baseline boss solve succeeds"), FDungeonLayoutSolver::Solve(Params, BaseLayout));
+		TestTrue(TEXT("Baseline has at least 3 sectors"), BaseLayout.SectorBounds.Num() >= 3);
+
+		// Bisect Sec1 along its non-boss open space while leaving a guaranteed detour
+		const FIntRect Sec1 = BaseLayout.SectorBounds[1];
+		const int32 Sec1W = Sec1.Max.X - Sec1.Min.X + 1;
+		const int32 Sec1H = Sec1.Max.Y - Sec1.Min.Y + 1;
+		const int32 MidX = (Sec1.Min.X + Sec1.Max.X) / 2;
+		const int32 MidY1 = (Sec1.Min.Y + Sec1.Max.Y) / 2;
+
+		// Add a strip inside Sec1 that splits corridors without sealing a box against BossRoom walls
+		if (Sec1H >= Sec1W)
+		{
+			// Pick whichever vertical span (above or below any boss room in Sec1) is larger, and leave 1 tile open
+			int32 RunStart = -1, RunLen = 0, BestStart = -1, BestLen = 0;
+			for (int32 Y = Sec1.Min.Y; Y <= Sec1.Max.Y; ++Y)
+			{
+				const bool bClearOfBoss =
+					BaseLayout.GetCell(MidX, Y) != EDungeonForgeCellType::BossRoom &&
+					BaseLayout.GetCell(MidX - 1, Y) != EDungeonForgeCellType::BossRoom &&
+					BaseLayout.GetCell(MidX + 1, Y) != EDungeonForgeCellType::BossRoom &&
+					BaseLayout.GetCell(MidX, Y) != EDungeonForgeCellType::BossDoorEnter &&
+					BaseLayout.GetCell(MidX, Y) != EDungeonForgeCellType::BossDoorExit;
+				if (bClearOfBoss)
+				{
+					if (RunStart < 0) { RunStart = Y; RunLen = 1; }
+					else RunLen++;
+					if (RunLen > BestLen) { BestStart = RunStart; BestLen = RunLen; }
+				}
+				else
+				{
+					RunStart = -1;
+					RunLen = 0;
+				}
+			}
+			for (int32 Y = BestStart + 1; Y < BestStart + BestLen - 1; ++Y)
+			{
+				Params.VolumeBlockedCells.Add(FIntPoint(MidX, Y));
+			}
+		}
+		else
+		{
+			int32 RunStart = -1, RunLen = 0, BestStart = -1, BestLen = 0;
+			for (int32 X = Sec1.Min.X; X <= Sec1.Max.X; ++X)
+			{
+				const bool bClearOfBoss =
+					BaseLayout.GetCell(X, MidY1) != EDungeonForgeCellType::BossRoom &&
+					BaseLayout.GetCell(X, MidY1 - 1) != EDungeonForgeCellType::BossRoom &&
+					BaseLayout.GetCell(X, MidY1 + 1) != EDungeonForgeCellType::BossRoom &&
+					BaseLayout.GetCell(X, MidY1) != EDungeonForgeCellType::BossDoorEnter &&
+					BaseLayout.GetCell(X, MidY1) != EDungeonForgeCellType::BossDoorExit;
+				if (bClearOfBoss)
+				{
+					if (RunStart < 0) { RunStart = X; RunLen = 1; }
+					else RunLen++;
+					if (RunLen > BestLen) { BestStart = RunStart; BestLen = RunLen; }
+				}
+				else
+				{
+					RunStart = -1;
+					RunLen = 0;
+				}
+			}
+			for (int32 X = BestStart + 1; X < BestStart + BestLen - 1; ++X)
+			{
+				Params.VolumeBlockedCells.Add(FIntPoint(X, MidY1));
+			}
+		}
+
+		// Also place a nearly-full blocker strip across the final sector (leaving 1-tile detour at Max.X/Max.Y)
+		const FIntRect SecLast = BaseLayout.SectorBounds.Last();
+		const int32 MidY = (SecLast.Min.Y + SecLast.Max.Y) / 2;
+		const int32 MidXLast = (SecLast.Min.X + SecLast.Max.X) / 2;
+		if ((SecLast.Max.X - SecLast.Min.X) <= (SecLast.Max.Y - SecLast.Min.Y))
+		{
+			for (int32 X = SecLast.Min.X; X < SecLast.Max.X; ++X)
+			{
+				Params.VolumeBlockedCells.Add(FIntPoint(X, MidY));
+			}
+		}
+		else
+		{
+			for (int32 Y = SecLast.Min.Y; Y < SecLast.Max.Y; ++Y)
+			{
+				Params.VolumeBlockedCells.Add(FIntPoint(MidXLast, Y));
+			}
+		}
+
+		FDungeonLayoutData Layout;
+		TestTrue(TEXT("Boss solve with OverrideVolume blockers succeeds"), FDungeonLayoutSolver::Solve(Params, Layout));
+		TestTrue(TEXT("Boss mode used"), Layout.bBossModeUsed);
+		TestEqual(TEXT("2 boss rooms placed"), Layout.Rooms.Num(), 2);
+		TestTrue(TEXT("Start to Exit reachable despite blocked strips in later sectors"), Layout.Stats.bStartToExitReachable);
+
+		for (const FIntPoint& B : Params.VolumeBlockedCells)
+		{
+			TestEqual(TEXT("Blocked volume cell preserved"),
+				Layout.GetCell(B.X, B.Y), EDungeonForgeCellType::BlockedVolume);
+		}
+
+		for (const FDungeonRoomBounds& R : Layout.Rooms)
+		{
+			int32 PerimeterOpenings = 0;
+			for (int32 X = R.OriginX; X < R.OriginX + R.Width; ++X)
+			{
+				if (Layout.IsWalkable(X, R.OriginY - 1)) PerimeterOpenings++;
+				if (Layout.IsWalkable(X, R.OriginY + R.Height)) PerimeterOpenings++;
+			}
+			for (int32 Y = R.OriginY; Y < R.OriginY + R.Height; ++Y)
+			{
+				if (Layout.IsWalkable(R.OriginX - 1, Y)) PerimeterOpenings++;
+				if (Layout.IsWalkable(R.OriginX + R.Width, Y)) PerimeterOpenings++;
+			}
+			TestEqual(TEXT("Boss room keeps strictly 2 openings with OverrideVolumes"), PerimeterOpenings, 2);
+		}
+
+		// Every walkable cell across all sectors must be reachable from Start (proves StitchDisconnectedComponentsBFS worked in Sector 1+)
+		int32 UnreachableCount = 0;
+		for (int32 X = 0; X < Layout.GridSize; ++X)
+		{
+			for (int32 Y = 0; Y < Layout.GridSize; ++Y)
+			{
+				if (Layout.IsWalkable(X, Y) && Layout.GetDistanceFromStart(X, Y) < 0)
+				{
+					UnreachableCount++;
+				}
+			}
+		}
+		if (UnreachableCount > 0 || !Layout.Stats.bStartToExitReachable)
+		{
+			FString GridDump;
+			for (int32 Y = 0; Y < Layout.GridSize; ++Y)
+			{
+				FString Row;
+				for (int32 X = 0; X < Layout.GridSize; ++X)
+				{
+					const EDungeonForgeCellType C = Layout.GetCell(X, Y);
+					if (C == EDungeonForgeCellType::BlockedVolume) Row.AppendChar(TEXT('X'));
+					else if (C == EDungeonForgeCellType::Solid) Row.AppendChar(TEXT('#'));
+					else if (C == EDungeonForgeCellType::BossRoom) Row.AppendChar(TEXT('B'));
+					else if (C == EDungeonForgeCellType::BossDoorEnter) Row.AppendChar(TEXT('D'));
+					else if (C == EDungeonForgeCellType::BossDoorExit) Row.AppendChar(TEXT('O'));
+					else if (C == EDungeonForgeCellType::Start) Row.AppendChar(TEXT('S'));
+					else if (C == EDungeonForgeCellType::Exit) Row.AppendChar(TEXT('E'));
+					else Row.AppendChar(Layout.GetDistanceFromStart(X, Y) >= 0 ? TEXT('.') : TEXT('!'));
+				}
+				GridDump += FString::Printf(TEXT("\nY=%02d %s"), Y, *Row);
+			}
+			AddError(FString::Printf(TEXT("Seed %d: Unreachable=%d, Sec1=[%d..%d,%d..%d] MidX=%d, SecLast=[%d..%d,%d..%d] MidY=%d%s"),
+				Params.Seed, UnreachableCount,
+				Sec1.Min.X, Sec1.Max.X, Sec1.Min.Y, Sec1.Max.Y, MidX,
+				SecLast.Min.X, SecLast.Max.X, SecLast.Min.Y, SecLast.Max.Y, MidY,
+				*GridDump));
+			break;
+		}
+	}
+
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

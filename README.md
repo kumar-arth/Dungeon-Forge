@@ -2,8 +2,8 @@
 
 ![Unreal Engine](https://img.shields.io/badge/Unreal%20Engine-5.9-0E1128?logo=unrealengine&logoColor=white)
 ![Language](https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus&logoColor=white)
-![Version](https://img.shields.io/badge/Version-1.2.0-00A8E8)
-![Tests](https://img.shields.io/badge/UE%20Automation-6%20Solver%20Tests%20Passing-2EA44F)
+![Version](https://img.shields.io/badge/Version-1.2.1-00A8E8)
+![Tests](https://img.shields.io/badge/UE%20Automation-7%20Solver%20Tests%20Passing-2EA44F)
 
 **DungeonForge** is a standalone, game-agnostic Unreal Engine 5.9 Editor & Runtime plugin (`Plugins/DungeonForge/`) built for **Level Designers and Technical Artists**. It provides a fast, deterministic procedural maze & modular dungeon generator with a live 2D Slate preview studio, BFS pacing heatmap & Tarjan chokepoint analytics, mandatory sequential boss-room chains, wall-mounted corridor & arena lighting with custom light meshes/Blueprints, individual actor editing & baking, non-destructive 3D `ADungeonOverrideVolume` carve-outs, automatic custom mesh fitting (`UDungeonThemeDataAsset`), and a native **UE5 PCG sampler node** (`UPCGDungeonForgeSamplerSettings`).
 
@@ -109,7 +109,7 @@ Then copy `<OUTPUT_DIR>\DungeonForge` into either:
 
 ## Automated Verification (`DungeonForgeAutomationTests.cpp`)
 
-Run all **6 headless solver tests** via CLI:
+Run all **7 headless solver tests** via CLI:
 ```powershell
 & "<UE_5.9_PATH>\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" `
   "<PROJECT_PATH>\DungeonForge.uproject" `
@@ -123,3 +123,4 @@ Run all **6 headless solver tests** via CLI:
 4. `DungeonForge.Solver.LoopBraidingNo2x2Blobs` — Guarantees braided loops never create `2x2` open squares.
 5. `DungeonForge.Solver.OverrideVolumeBlockers` — Verifies blocked volume cells remain uncarved with full connectivity.
 6. `DungeonForge.Solver.HeatmapAndChokepoints` — Verifies BFS step distances and iterative Tarjan chokepoint detection.
+7. `DungeonForge.Solver.BossModeOverrideVolumeBlockers` — Verifies Boss Mode sectors `1+` stitch disconnected pockets around Override Volume blockers while keeping strictly 2 openings per boss room.

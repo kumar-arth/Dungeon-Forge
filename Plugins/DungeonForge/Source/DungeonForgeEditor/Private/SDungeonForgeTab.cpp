@@ -4,6 +4,8 @@
 #include "DungeonLayoutSolver.h"
 #include "DungeonThemeDataAsset.h"
 
+#include "ActorFactories/ActorFactory.h"
+#include "Builders/CubeBuilder.h"
 #include "DesktopPlatformModule.h"
 #include "Editor.h"
 #include "Engine/SkeletalMesh.h"
@@ -317,6 +319,7 @@ void SDungeonForgeTab::Construct(const FArguments& InArgs)
 				if (PreviewCanvas.IsValid())
 				{
 					PreviewCanvas->SetPreviewData(LivePreviewLayout, ViewMode, bShowShortestPath, bShowGraphOverlay);
+					PreviewCanvas->Invalidate(EInvalidateWidgetReason::Paint);
 				}
 				return FReply::Handled();
 			})
@@ -437,7 +440,11 @@ void SDungeonForgeTab::Construct(const FArguments& InArgs)
 								.OnValueChanged_Lambda([this](int32 Val)
 								{
 									PreviewSeed = Val;
-									if (ADungeonForgeActor* Act = ActiveActor.Get()) Act->Seed = Val;
+									if (ADungeonForgeActor* Act = ActiveActor.Get())
+									{
+										Act->Modify();
+										Act->Seed = Val;
+									}
 									Refresh2DPreviewOnly();
 								})
 							]
@@ -455,7 +462,11 @@ void SDungeonForgeTab::Construct(const FArguments& InArgs)
 								.OnValueChanged_Lambda([this](int32 Val)
 								{
 									PreviewGridSize = Val;
-									if (ADungeonForgeActor* Act = ActiveActor.Get()) Act->GridSize = Val;
+									if (ADungeonForgeActor* Act = ActiveActor.Get())
+									{
+										Act->Modify();
+										Act->GridSize = Val;
+									}
 									Refresh2DPreviewOnly();
 								})
 							]
@@ -473,7 +484,11 @@ void SDungeonForgeTab::Construct(const FArguments& InArgs)
 								.OnValueChanged_Lambda([this](float Val)
 								{
 									PreviewTurnBias = Val;
-									if (ADungeonForgeActor* Act = ActiveActor.Get()) Act->TurnBias = Val;
+									if (ADungeonForgeActor* Act = ActiveActor.Get())
+									{
+										Act->Modify();
+										Act->TurnBias = Val;
+									}
 									Refresh2DPreviewOnly();
 								})
 							]
@@ -491,7 +506,11 @@ void SDungeonForgeTab::Construct(const FArguments& InArgs)
 								.OnValueChanged_Lambda([this](float Val)
 								{
 									PreviewLoopProb = Val;
-									if (ADungeonForgeActor* Act = ActiveActor.Get()) Act->LoopProbability = Val;
+									if (ADungeonForgeActor* Act = ActiveActor.Get())
+									{
+										Act->Modify();
+										Act->LoopProbability = Val;
+									}
 									Refresh2DPreviewOnly();
 								})
 							]
@@ -508,6 +527,8 @@ void SDungeonForgeTab::Construct(const FArguments& InArgs)
 								bPreviewSpawnCeiling = (NewState == ECheckBoxState::Checked);
 								if (ADungeonForgeActor* Act = ActiveActor.Get())
 								{
+									const FScopedTransaction Tx(LOCTEXT("TxCeiling", "Toggle DungeonForge Ceiling"));
+									Act->Modify();
 									Act->bSpawnCeiling = bPreviewSpawnCeiling;
 								}
 							})
@@ -527,6 +548,7 @@ void SDungeonForgeTab::Construct(const FArguments& InArgs)
 								bPreviewBossMode = (NewState == ECheckBoxState::Checked);
 								if (ADungeonForgeActor* Act = ActiveActor.Get())
 								{
+									const FScopedTransaction Tx(LOCTEXT("TxBossMode", "Toggle DungeonForge Boss Mode"));
 									ApplySettingsToActor(Act);
 								}
 								Refresh2DPreviewOnly();
@@ -569,7 +591,15 @@ void SDungeonForgeTab::Construct(const FArguments& InArgs)
 									[this](const FAssetData& Data)
 									{
 										PreviewBossStaticMesh = TSoftObjectPtr<UStaticMesh>(Data.GetSoftObjectPath());
-										if (ADungeonForgeActor* Act = ActiveActor.Get()) ApplySettingsToActor(Act);
+										if (ADungeonForgeActor* Act = ActiveActor.Get())
+										{
+											if (Act->BossRooms.Num() > 0)
+											{
+												const FScopedTransaction Tx(LOCTEXT("TxBossStatic", "Set Boss Static Mesh"));
+												Act->Modify();
+												Act->BossRooms[0].BossStaticMesh = PreviewBossStaticMesh;
+											}
+										}
 									})
 							]
 							+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
@@ -581,7 +611,15 @@ void SDungeonForgeTab::Construct(const FArguments& InArgs)
 									[this](const FAssetData& Data)
 									{
 										PreviewBossSkeletalMesh = TSoftObjectPtr<USkeletalMesh>(Data.GetSoftObjectPath());
-										if (ADungeonForgeActor* Act = ActiveActor.Get()) ApplySettingsToActor(Act);
+										if (ADungeonForgeActor* Act = ActiveActor.Get())
+										{
+											if (Act->BossRooms.Num() > 0)
+											{
+												const FScopedTransaction Tx(LOCTEXT("TxBossSkel", "Set Boss Skeletal Mesh"));
+												Act->Modify();
+												Act->BossRooms[0].BossSkeletalMesh = PreviewBossSkeletalMesh;
+											}
+										}
 									})
 							]
 						]
@@ -612,7 +650,12 @@ void SDungeonForgeTab::Construct(const FArguments& InArgs)
 								[this](const FAssetData& Data)
 								{
 									PreviewThemeAsset = TSoftObjectPtr<UDungeonThemeDataAsset>(Data.GetSoftObjectPath());
-									if (ADungeonForgeActor* Act = ActiveActor.Get()) ApplySettingsToActor(Act);
+									if (ADungeonForgeActor* Act = ActiveActor.Get())
+									{
+										const FScopedTransaction Tx(LOCTEXT("TxTheme", "Set DungeonForge Theme"));
+										Act->Modify();
+										Act->ThemeAsset = PreviewThemeAsset.IsNull() ? nullptr : PreviewThemeAsset.LoadSynchronous();
+									}
 								})
 						]
 						+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
@@ -624,7 +667,12 @@ void SDungeonForgeTab::Construct(const FArguments& InArgs)
 								[this](const FAssetData& Data)
 								{
 									PreviewFloorMesh = TSoftObjectPtr<UStaticMesh>(Data.GetSoftObjectPath());
-									if (ADungeonForgeActor* Act = ActiveActor.Get()) ApplySettingsToActor(Act);
+									if (ADungeonForgeActor* Act = ActiveActor.Get())
+									{
+										const FScopedTransaction Tx(LOCTEXT("TxFloorMesh", "Set DungeonForge Floor Mesh"));
+										Act->Modify();
+										Act->FloorOverride.Mesh = PreviewFloorMesh;
+									}
 								})
 						]
 						+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
@@ -636,7 +684,12 @@ void SDungeonForgeTab::Construct(const FArguments& InArgs)
 								[this](const FAssetData& Data)
 								{
 									PreviewWallMesh = TSoftObjectPtr<UStaticMesh>(Data.GetSoftObjectPath());
-									if (ADungeonForgeActor* Act = ActiveActor.Get()) ApplySettingsToActor(Act);
+									if (ADungeonForgeActor* Act = ActiveActor.Get())
+									{
+										const FScopedTransaction Tx(LOCTEXT("TxWallMesh", "Set DungeonForge Wall Mesh"));
+										Act->Modify();
+										Act->WallOverride.Mesh = PreviewWallMesh;
+									}
 								})
 						]
 						+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
@@ -648,7 +701,12 @@ void SDungeonForgeTab::Construct(const FArguments& InArgs)
 								[this](const FAssetData& Data)
 								{
 									PreviewCeilingMesh = TSoftObjectPtr<UStaticMesh>(Data.GetSoftObjectPath());
-									if (ADungeonForgeActor* Act = ActiveActor.Get()) ApplySettingsToActor(Act);
+									if (ADungeonForgeActor* Act = ActiveActor.Get())
+									{
+										const FScopedTransaction Tx(LOCTEXT("TxCeilingMesh", "Set DungeonForge Ceiling Mesh"));
+										Act->Modify();
+										Act->CeilingOverride.Mesh = PreviewCeilingMesh;
+									}
 								})
 						]
 						+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
@@ -660,7 +718,12 @@ void SDungeonForgeTab::Construct(const FArguments& InArgs)
 								[this](const FAssetData& Data)
 								{
 									PreviewCornerPillarMesh = TSoftObjectPtr<UStaticMesh>(Data.GetSoftObjectPath());
-									if (ADungeonForgeActor* Act = ActiveActor.Get()) ApplySettingsToActor(Act);
+									if (ADungeonForgeActor* Act = ActiveActor.Get())
+									{
+										const FScopedTransaction Tx(LOCTEXT("TxPillarMesh", "Set DungeonForge Pillar Mesh"));
+										Act->Modify();
+										Act->CornerPillarOverride.Mesh = PreviewCornerPillarMesh;
+									}
 								})
 						]
 						+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)
@@ -672,7 +735,12 @@ void SDungeonForgeTab::Construct(const FArguments& InArgs)
 								[this](const FAssetData& Data)
 								{
 									PreviewDoorwayMesh = TSoftObjectPtr<UStaticMesh>(Data.GetSoftObjectPath());
-									if (ADungeonForgeActor* Act = ActiveActor.Get()) ApplySettingsToActor(Act);
+									if (ADungeonForgeActor* Act = ActiveActor.Get())
+									{
+										const FScopedTransaction Tx(LOCTEXT("TxDoorMesh", "Set DungeonForge Doorway Mesh"));
+										Act->Modify();
+										Act->DoorwayOverride.Mesh = PreviewDoorwayMesh;
+									}
 								})
 						]
 						+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
@@ -687,6 +755,8 @@ void SDungeonForgeTab::Construct(const FArguments& InArgs)
 								bPreviewUseBasicShapesFallback = (NewState == ECheckBoxState::Checked);
 								if (ADungeonForgeActor* Act = ActiveActor.Get())
 								{
+									const FScopedTransaction Tx(LOCTEXT("TxFallback", "Toggle BasicShapes Fallback"));
+									Act->Modify();
 									Act->bUseEngineBasicShapesFallback = bPreviewUseBasicShapesFallback;
 								}
 							})
@@ -729,6 +799,7 @@ void SDungeonForgeTab::Construct(const FArguments& InArgs)
 								if (PreviewCanvas.IsValid())
 								{
 									PreviewCanvas->SetPreviewData(LivePreviewLayout, ViewMode, bShowShortestPath, bShowGraphOverlay);
+									PreviewCanvas->Invalidate(EInvalidateWidgetReason::Paint);
 								}
 							})
 							[ SNew(STextBlock).Text(LOCTEXT("PathChk", "Show BFS Start -> Exit Verification Path")) ]
@@ -743,6 +814,7 @@ void SDungeonForgeTab::Construct(const FArguments& InArgs)
 								if (PreviewCanvas.IsValid())
 								{
 									PreviewCanvas->SetPreviewData(LivePreviewLayout, ViewMode, bShowShortestPath, bShowGraphOverlay);
+									PreviewCanvas->Invalidate(EInvalidateWidgetReason::Paint);
 								}
 							})
 							[ SNew(STextBlock).Text(LOCTEXT("GraphChk", "Show DFS Tree & Loop Bridges Overlay")) ]
@@ -922,14 +994,10 @@ void SDungeonForgeTab::ApplySettingsToActor(ADungeonForgeActor* Act)
 		{
 			Act->BossRooms.SetNum(DesiredCount);
 		}
-		for (int32 i = 0; i < Act->BossRooms.Num(); ++i)
+		if (Act->BossRooms.Num() > 0)
 		{
-			FDungeonBossRoomConfig& Cfg = Act->BossRooms[i];
-			if (i == 0 || !Cfg.HasAnyBossRepresentation())
-			{
-				Cfg.BossStaticMesh = PreviewBossStaticMesh;
-				Cfg.BossSkeletalMesh = PreviewBossSkeletalMesh;
-			}
+			Act->BossRooms[0].BossStaticMesh = PreviewBossStaticMesh;
+			Act->BossRooms[0].BossSkeletalMesh = PreviewBossSkeletalMesh;
 		}
 	}
 }
@@ -1009,6 +1077,13 @@ FReply SDungeonForgeTab::OnSpawnOverrideVolumeClicked()
 				: FVector(2000.0f, 2000.0f, 150.0f);
 			if (ADungeonOverrideVolume* Vol = EditorWorld->SpawnActor<ADungeonOverrideVolume>(ADungeonOverrideVolume::StaticClass(), Center, FRotator::ZeroRotator, Params))
 			{
+				UCubeBuilder* CubeBuilder = NewObject<UCubeBuilder>(Vol);
+				const float BoxXY = ActiveActor.IsValid() ? (ActiveActor->TileSize * 2.0f) : 800.0f;
+				const float BoxZ = ActiveActor.IsValid() ? ActiveActor->WallHeight : 400.0f;
+				CubeBuilder->X = BoxXY;
+				CubeBuilder->Y = BoxXY;
+				CubeBuilder->Z = BoxZ;
+				UActorFactory::CreateBrushForVolumeActor(Vol, CubeBuilder);
 				Vol->SetActorLabel(TEXT("DungeonForge_OverrideVolume"));
 			}
 		}
@@ -1021,6 +1096,8 @@ FReply SDungeonForgeTab::OnRoll2DSeedClicked()
 	PreviewSeed = FMath::RandRange(1, 9999999);
 	if (ADungeonForgeActor* Act = ActiveActor.Get())
 	{
+		const FScopedTransaction Tx(LOCTEXT("TxRollSeed", "Roll DungeonForge Seed"));
+		Act->Modify();
 		Act->Seed = PreviewSeed;
 	}
 	Refresh2DPreviewOnly();
@@ -1042,6 +1119,7 @@ FReply SDungeonForgeTab::OnBuild3DClicked()
 		if (PreviewCanvas.IsValid())
 		{
 			PreviewCanvas->SetPreviewData(LivePreviewLayout, ViewMode, bShowShortestPath, bShowGraphOverlay);
+			PreviewCanvas->Invalidate(EInvalidateWidgetReason::Paint);
 		}
 	}
 	return FReply::Handled();

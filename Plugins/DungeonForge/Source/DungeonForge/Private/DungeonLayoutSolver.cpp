@@ -546,7 +546,8 @@ bool FDungeonLayoutSolver::Solve(const FDungeonLayoutParams& Params, FDungeonLay
 				StitchDisconnectedComponentsBFS(
 					OutLayout, Rng,
 					Sec.Min.X, Sec.Max.X, Sec.Min.Y, Sec.Max.Y,
-					&ProtectedBossWallsAndInteriors);
+					&ProtectedBossWallsAndInteriors,
+					&SectorSeed);
 
 				// Inject loops STRICTLY inside Sec (never creates cross-sector bypasses!)
 				InjectLoopsSafe(
@@ -840,20 +841,55 @@ void FDungeonLayoutSolver::StitchDisconnectedComponentsBFS(
 	FRandomStream& Rng,
 	int32 MinX, int32 MaxX,
 	int32 MinY, int32 MaxY,
-	const TSet<FIntPoint>* ProtectedCells)
+	const TSet<FIntPoint>* ProtectedCells,
+	const FIntPoint* SeedCell)
 {
 	const FIntPoint Dirs[4] = { {0,1}, {0,-1}, {1,0}, {-1,0} };
 	const int32 N = Layout.GridSize;
 
+	auto IsUsableInRegion = [&](const FIntPoint& Pt) -> bool
+	{
+		return Pt.X >= MinX && Pt.X <= MaxX &&
+			Pt.Y >= MinY && Pt.Y <= MaxY &&
+			Layout.IsWalkable(Pt.X, Pt.Y) &&
+			(!ProtectedCells || !ProtectedCells->Contains(Pt));
+	};
+
 	for (int32 SafetyIter = 0; SafetyIter < N * N; ++SafetyIter)
 	{
+		FIntPoint Anchor(-1, -1);
+		if (SeedCell && IsUsableInRegion(*SeedCell))
+		{
+			Anchor = *SeedCell;
+		}
+		else if (IsUsableInRegion(Layout.StartCell))
+		{
+			Anchor = Layout.StartCell;
+		}
+		else
+		{
+			for (int32 X = MinX; X <= MaxX && Anchor.X < 0; ++X)
+			{
+				for (int32 Y = MinY; Y <= MaxY && Anchor.X < 0; ++Y)
+				{
+					const FIntPoint Pt(X, Y);
+					if (IsUsableInRegion(Pt))
+					{
+						Anchor = Pt;
+					}
+				}
+			}
+		}
+
+		if (Anchor.X < 0)
+		{
+			break;
+		}
+
 		TSet<FIntPoint> MainComp;
 		TQueue<FIntPoint> FloodQ;
-		if (Layout.IsWalkable(Layout.StartCell.X, Layout.StartCell.Y))
-		{
-			MainComp.Add(Layout.StartCell);
-			FloodQ.Enqueue(Layout.StartCell);
-		}
+		MainComp.Add(Anchor);
+		FloodQ.Enqueue(Anchor);
 
 		while (!FloodQ.IsEmpty())
 		{
@@ -862,9 +898,7 @@ void FDungeonLayoutSolver::StitchDisconnectedComponentsBFS(
 			for (int32 d = 0; d < 4; ++d)
 			{
 				const FIntPoint Next = Curr + Dirs[d];
-				if (Layout.IsValidCell(Next.X, Next.Y) && Layout.IsWalkable(Next.X, Next.Y) &&
-					(!ProtectedCells || !ProtectedCells->Contains(Next)) &&
-					!MainComp.Contains(Next))
+				if (IsUsableInRegion(Next) && !MainComp.Contains(Next))
 				{
 					MainComp.Add(Next);
 					FloodQ.Enqueue(Next);

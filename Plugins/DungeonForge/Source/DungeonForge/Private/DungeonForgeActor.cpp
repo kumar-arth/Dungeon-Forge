@@ -65,11 +65,82 @@ void ADungeonForgeActor::OnConstruction(const FTransform& Transform)
 }
 
 #if WITH_EDITOR
+void ADungeonForgeActor::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
+{
+	bool bHandledBossLight = false;
+	const FName HeadPropName = PropertyChangedEvent.PropertyChain.GetHead() && PropertyChangedEvent.PropertyChain.GetHead()->GetValue()
+		? PropertyChangedEvent.PropertyChain.GetHead()->GetValue()->GetFName()
+		: NAME_None;
+
+	if (HeadPropName == GET_MEMBER_NAME_CHECKED(ADungeonForgeActor, BossRooms))
+	{
+		bool bAppearanceChange = false;
+		bool bRebuildChange = false;
+		auto* Node = PropertyChangedEvent.PropertyChain.GetHead();
+		while (Node)
+		{
+			if (const FProperty* Prop = Node->GetValue())
+			{
+				const FName Name = Prop->GetFName();
+				if (Name == GET_MEMBER_NAME_CHECKED(FDungeonBossRoomConfig, ArenaLightColor) ||
+					Name == GET_MEMBER_NAME_CHECKED(FDungeonBossRoomConfig, ArenaLightIntensity) ||
+					Name == GET_MEMBER_NAME_CHECKED(FDungeonBossRoomConfig, ArenaLightRadiusMultiplier) ||
+					Name == GET_MEMBER_NAME_CHECKED(FDungeonBossRoomConfig, ArenaLightSourceRadius) ||
+					Name == GET_MEMBER_NAME_CHECKED(FDungeonBossRoomConfig, bArenaLightsCastShadows) ||
+					Name == GET_MEMBER_NAME_CHECKED(FDungeonBossRoomConfig, BossTorchColor) ||
+					Name == GET_MEMBER_NAME_CHECKED(FDungeonBossRoomConfig, BossTorchIntensity) ||
+					Name == GET_MEMBER_NAME_CHECKED(FDungeonBossRoomConfig, BossTorchRadiusMultiplier) ||
+					Name == GET_MEMBER_NAME_CHECKED(FDungeonBossRoomConfig, BossTorchSourceRadius) ||
+					Name == GET_MEMBER_NAME_CHECKED(FDungeonBossRoomConfig, bBossTorchesCastShadows))
+				{
+					bAppearanceChange = true;
+				}
+				else if (Name == GET_MEMBER_NAME_CHECKED(FDungeonBossRoomConfig, bSpawnArenaLight) ||
+					Name == GET_MEMBER_NAME_CHECKED(FDungeonBossRoomConfig, bSpawnQuadrantLights) ||
+					Name == GET_MEMBER_NAME_CHECKED(FDungeonBossRoomConfig, bSpawnPerimeterWallTorches) ||
+					Name == GET_MEMBER_NAME_CHECKED(FDungeonBossRoomConfig, BossLightActorOverride) ||
+					Name == GET_MEMBER_NAME_CHECKED(FDungeonBossRoomConfig, BossLightMeshOverride) ||
+					Name == GET_MEMBER_NAME_CHECKED(FDungeonBossRoomConfig, BossLightEmissionOffset) ||
+					Name == GET_MEMBER_NAME_CHECKED(FDungeonBossRoomConfig, ArenaLightActorClass) ||
+					Name == GET_MEMBER_NAME_CHECKED(FDungeonBossRoomConfig, ArenaLightMeshOverride))
+				{
+					bRebuildChange = true;
+				}
+			}
+			Node = Node->GetNextNode();
+		}
+
+		if (bRebuildChange)
+		{
+			bHandledBossLight = true;
+			bBossLightHandledInChain = true;
+			Super::PostEditChangeChainProperty(PropertyChangedEvent);
+			bBossLightHandledInChain = false;
+			RebuildBossLights();
+			return;
+		}
+		if (bAppearanceChange)
+		{
+			bHandledBossLight = true;
+			bBossLightHandledInChain = true;
+			Super::PostEditChangeChainProperty(PropertyChangedEvent);
+			bBossLightHandledInChain = false;
+			ApplyBossLightingSettings();
+			return;
+		}
+	}
+
+	if (!bHandledBossLight)
+	{
+		Super::PostEditChangeChainProperty(PropertyChangedEvent);
+	}
+}
+
 void ADungeonForgeActor::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	if (!PropertyChangedEvent.Property)
+	if (bBossLightHandledInChain || !PropertyChangedEvent.Property)
 	{
 		return;
 	}
@@ -216,6 +287,8 @@ FDungeonLayoutParams ADungeonForgeActor::BuildLayoutParams() const
 	// Non-destructive 3D ADungeonOverrideVolume scanning (BlockMazeCarving mode)
 	if (UWorld* World = GetWorld())
 	{
+		const int32 RawGrid = FMath::Max(GridSize, 5);
+		const int32 EffectiveGrid = (RawGrid % 2 == 0) ? (RawGrid + 1) : RawGrid;
 		const FTransform InvXform = GetActorTransform().Inverse();
 		for (TActorIterator<ADungeonOverrideVolume> It(World); It; ++It)
 		{
@@ -226,11 +299,15 @@ FDungeonLayoutParams ADungeonForgeActor::BuildLayoutParams() const
 			}
 
 			const FBox WorldBounds = Vol->GetComponentsBoundingBox(true);
+			if (!WorldBounds.IsValid)
+			{
+				continue;
+			}
 			const FBox LocalBounds = WorldBounds.TransformBy(InvXform);
 			const int32 MinX = FMath::Max(1, FMath::FloorToInt(LocalBounds.Min.X / TileSize));
-			const int32 MaxX = FMath::Min(GridSize - 2, FMath::FloorToInt(LocalBounds.Max.X / TileSize));
+			const int32 MaxX = FMath::Min(EffectiveGrid - 2, FMath::FloorToInt(LocalBounds.Max.X / TileSize));
 			const int32 MinY = FMath::Max(1, FMath::FloorToInt(LocalBounds.Min.Y / TileSize));
-			const int32 MaxY = FMath::Min(GridSize - 2, FMath::FloorToInt(LocalBounds.Max.Y / TileSize));
+			const int32 MaxY = FMath::Min(EffectiveGrid - 2, FMath::FloorToInt(LocalBounds.Max.Y / TileSize));
 
 			for (int32 X = MinX; X <= MaxX; ++X)
 			{
@@ -282,6 +359,7 @@ void ADungeonForgeActor::GenerateDungeon()
 	{
 		SpawnBossEntitiesAndGates();
 	}
+	UpdateISMCTelemetry();
 #if WITH_EDITOR
 	if (bSpawnAsIndividualActors && GetWorld() && !GetWorld()->IsGameWorld())
 	{
@@ -442,6 +520,10 @@ FDungeonMeshSlot ADungeonForgeActor::ResolveSlot(
 			Fallback.Mesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(FallbackMeshPath));
 			Fallback.MaterialOverride = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")));
 			Fallback.bAutoFitToTile = true;
+			if (FCString::Strstr(FallbackMeshPath, TEXT("BasicShapes/Plane")) != nullptr)
+			{
+				Fallback.RotationOffset = FRotator(180.0f, 0.0f, 0.0f);
+			}
 		}
 	}
 	return Fallback;
@@ -575,13 +657,42 @@ void ADungeonForgeActor::Build3DGeometry()
 		? DecorativeWallProbability
 		: (ThemeAsset ? ThemeAsset->DecorativeWallProbability : 0.0f);
 
+	auto PickWeightedIndex = [](const TArray<FDungeonMeshSlot>& Slots, FRandomStream& Rng) -> int32
+	{
+		if (Slots.Num() <= 1)
+		{
+			return 0;
+		}
+		float TotalWeight = 0.0f;
+		for (const FDungeonMeshSlot& S : Slots)
+		{
+			TotalWeight += FMath::Max(0.0f, S.SelectionWeight);
+		}
+		if (TotalWeight <= KINDA_SMALL_NUMBER)
+		{
+			return Rng.RandRange(0, Slots.Num() - 1);
+		}
+		float Roll = Rng.FRandRange(0.0f, TotalWeight);
+		for (int32 i = 0; i < Slots.Num(); ++i)
+		{
+			Roll -= FMath::Max(0.0f, Slots[i].SelectionWeight);
+			if (Roll <= 0.0f)
+			{
+				return i;
+			}
+		}
+		return Slots.Num() - 1;
+	};
+
 	TArray<UInstancedStaticMeshComponent*> DecISMCs;
 	TArray<UStaticMesh*> DecMeshes;
+	TArray<FDungeonMeshSlot> ActiveDecSlots;
 	for (int32 i = 0; i < DecSlots.Num(); ++i)
 	{
 		if (!DecSlots[i].IsValid()) continue;
 		UInstancedStaticMeshComponent* Comp = NewObject<UInstancedStaticMeshComponent>(this);
 		Comp->SetupAttachment(RootScene);
+		Comp->SetMobility(EComponentMobility::Static);
 		Comp->RegisterComponent();
 		if (UStaticMesh* M = LoadMeshAndAssignISMC(Comp, DecSlots[i]))
 		{
@@ -589,6 +700,7 @@ void ADungeonForgeActor::Build3DGeometry()
 			ExtraVariantISMCs.Add(Comp);
 			DecISMCs.Add(Comp);
 			DecMeshes.Add(M);
+			ActiveDecSlots.Add(DecSlots[i]);
 		}
 		else
 		{
@@ -612,6 +724,7 @@ void ADungeonForgeActor::Build3DGeometry()
 		if (!PropSlots[i].IsValid()) continue;
 		UInstancedStaticMeshComponent* Comp = NewObject<UInstancedStaticMeshComponent>(this);
 		Comp->SetupAttachment(RootScene);
+		Comp->SetMobility(EComponentMobility::Static);
 		Comp->RegisterComponent();
 		if (UStaticMesh* M = LoadMeshAndAssignISMC(Comp, PropSlots[i]))
 		{
@@ -656,11 +769,8 @@ void ADungeonForgeActor::Build3DGeometry()
 			if (bSpawnCeiling && CeilingMeshObj)
 			{
 				const FVector CeilCenter = CellCenter + FVector(0.0f, 0.0f, WallHeight);
-				FRotator CeilRot = CeilingSlot.Mesh.ToString().Contains(TEXT("Plane"))
-					? FRotator(180.0f, 0.0f, 0.0f)
-					: FRotator::ZeroRotator;
 				CeilingISMC->AddInstance(ComputeFittedTransform(
-					CeilingSlot, CeilingMeshObj, CeilCenter, CeilRot,
+					CeilingSlot, CeilingMeshObj, CeilCenter, FRotator::ZeroRotator,
 					false, true, false, false));
 			}
 
@@ -695,9 +805,9 @@ void ADungeonForgeActor::Build3DGeometry()
 
 				if (!bAvoidDec && DecISMCs.Num() > 0 && PropRng.FRand() < DecProb)
 				{
-					const int32 Pick = PropRng.RandRange(0, DecISMCs.Num() - 1);
+					const int32 Pick = PickWeightedIndex(ActiveDecSlots, PropRng);
 					DecISMCs[Pick]->AddInstance(ComputeFittedTransform(
-						DecSlots[Pick], DecMeshes[Pick], EdgeLocalPos, EdgeRot,
+						ActiveDecSlots[Pick], DecMeshes[Pick], EdgeLocalPos, EdgeRot,
 						false, false, true, false));
 				}
 				else if (WallMeshObj)
@@ -756,7 +866,7 @@ void ADungeonForgeActor::Build3DGeometry()
 				}
 				if (OpenCount == 1 && PropRng.FRand() < PropProb)
 				{
-					const int32 Pick = PropRng.RandRange(0, PropISMCs.Num() - 1);
+					const int32 Pick = PickWeightedIndex(ActivePropSlots, PropRng);
 					const FRotator PropRot(0.0f, PropRng.RandRange(0, 3) * 90.0f, 0.0f);
 					PropISMCs[Pick]->AddInstance(ComputeFittedTransform(
 						ActivePropSlots[Pick], PropMeshes[Pick], CellCenter, PropRot,
@@ -766,26 +876,7 @@ void ADungeonForgeActor::Build3DGeometry()
 		}
 	}
 
-	// Tally instances & draw-call batches for Telemetry
-	int32 Instances = 0;
-	int32 Batches = 0;
-	auto CountComp = [&](UInstancedStaticMeshComponent* C)
-	{
-		if (C && C->GetInstanceCount() > 0)
-		{
-			Instances += C->GetInstanceCount();
-			Batches++;
-		}
-	};
-	CountComp(FloorISMC);
-	CountComp(CeilingISMC);
-	CountComp(WallISMC);
-	CountComp(PillarISMC);
-	CountComp(DoorwayISMC);
-	for (UInstancedStaticMeshComponent* C : ExtraVariantISMCs) CountComp(C);
-
-	CachedLayout.Stats.TotalISMInstances = Instances;
-	CachedLayout.Stats.DrawCallComponents = Batches;
+	UpdateISMCTelemetry();
 
 	// Optional Start & Exit Marker Meshes
 	UWorld* World = GetWorld();
@@ -997,7 +1088,15 @@ void ADungeonForgeActor::ApplyLightingSettings()
 void ADungeonForgeActor::RebuildCorridorLights()
 {
 	ClearCorridorLights();
+	ClearBakedLightFixtures(false);
 	SpawnCorridorLights();
+#if WITH_EDITOR
+	if (bSpawnAsIndividualActors && GetWorld() && !GetWorld()->IsGameWorld())
+	{
+		BakeLightFixtureISMCs(false);
+	}
+#endif
+	UpdateISMCTelemetry();
 }
 
 void ADungeonForgeActor::SpawnCorridorLights()
@@ -1594,6 +1693,7 @@ void ADungeonForgeActor::ApplyBossLightingSettings()
 void ADungeonForgeActor::RebuildBossLights()
 {
 	ClearBossLights();
+	ClearBakedLightFixtures(true);
 	if (BossRooms.Num() == 0 || CachedLayout.Rooms.Num() == 0)
 	{
 		return;
@@ -1608,6 +1708,13 @@ void ADungeonForgeActor::RebuildBossLights()
 			SpawnBossRoomLights(CachedLayout.Rooms[r], BossRooms[ConfigIdx], r);
 		}
 	}
+#if WITH_EDITOR
+	if (bSpawnAsIndividualActors && GetWorld() && !GetWorld()->IsGameWorld())
+	{
+		BakeLightFixtureISMCs(true);
+	}
+#endif
+	UpdateISMCTelemetry();
 }
 
 void ADungeonForgeActor::SpawnBossEntitiesAndGates()
@@ -1697,11 +1804,11 @@ void ADungeonForgeActor::SpawnBossEntitiesAndGates()
 				if (AActor* SkelHolder = World->SpawnActor<AActor>(AActor::StaticClass(), BossLoc, Cfg.BossFacingOffset, Params))
 				{
 					USkeletalMeshComponent* SkelComp = NewObject<USkeletalMeshComponent>(SkelHolder);
-					SkelComp->SetSkeletalMesh(SkelObj);
+					SkelComp->SetSkeletalMeshAsset(SkelObj);
+					SkelHolder->SetRootComponent(SkelComp);
+					SkelComp->RegisterComponent();
 					SkelComp->SetWorldLocationAndRotation(BossLoc, Cfg.BossFacingOffset);
 					SkelComp->SetWorldScale3D(Cfg.BossScale);
-					SkelComp->RegisterComponent();
-					SkelHolder->SetRootComponent(SkelComp);
 #if WITH_EDITOR
 					SkelHolder->SetActorLabel(FString::Printf(TEXT("BossPreview_%s"), *Cfg.RoomName.ToString()));
 #endif
@@ -1724,15 +1831,16 @@ void ADungeonForgeActor::BakeToStaticMeshActors()
 		UInstancedStaticMeshComponent* Comp = nullptr;
 		const TCHAR* Folder = TEXT("DungeonForge_Level/Props");
 		const TCHAR* Prefix = TEXT("DF_Prop");
+		FName ExtraTag = NAME_None;
 	};
 
 	TArray<FBakeBucket> Buckets = {
-		{ FloorISMC,        TEXT("DungeonForge_Level/Floors"),        TEXT("DF_Floor") },
-		{ CeilingISMC,      TEXT("DungeonForge_Level/Ceilings"),      TEXT("DF_Ceiling") },
-		{ WallISMC,         TEXT("DungeonForge_Level/Walls"),         TEXT("DF_Wall") },
-		{ PillarISMC,       TEXT("DungeonForge_Level/Pillars"),       TEXT("DF_Pillar") },
-		{ DoorwayISMC,      TEXT("DungeonForge_Level/Doors"),         TEXT("DF_Door") },
-		{ LightFixtureISMC, TEXT("DungeonForge_Level/LightFixtures"), TEXT("DF_LightFixture") }
+		{ FloorISMC,        TEXT("DungeonForge_Level/Floors"),        TEXT("DF_Floor"),        NAME_None },
+		{ CeilingISMC,      TEXT("DungeonForge_Level/Ceilings"),      TEXT("DF_Ceiling"),      NAME_None },
+		{ WallISMC,         TEXT("DungeonForge_Level/Walls"),         TEXT("DF_Wall"),         NAME_None },
+		{ PillarISMC,       TEXT("DungeonForge_Level/Pillars"),       TEXT("DF_Pillar"),       NAME_None },
+		{ DoorwayISMC,      TEXT("DungeonForge_Level/Doors"),         TEXT("DF_Door"),         NAME_None },
+		{ LightFixtureISMC, TEXT("DungeonForge_Level/LightFixtures"), TEXT("DF_LightFixture"), TEXT("DungeonForgeCorridorLightFixture") }
 	};
 	for (UInstancedStaticMeshComponent* Extra : ExtraVariantISMCs)
 	{
@@ -1741,14 +1849,15 @@ void ADungeonForgeActor::BakeToStaticMeshActors()
 		Buckets.Add({
 			Extra,
 			bIsDecWall ? TEXT("DungeonForge_Level/Walls") : TEXT("DungeonForge_Level/Props"),
-			bIsDecWall ? TEXT("DF_DecWall") : TEXT("DF_Prop")
+			bIsDecWall ? TEXT("DF_DecWall") : TEXT("DF_Prop"),
+			NAME_None
 		});
 	}
 	for (UInstancedStaticMeshComponent* FixComp : ExtraLightFixtureISMCs)
 	{
 		if (FixComp)
 		{
-			Buckets.Add({ FixComp, TEXT("DungeonForge_Level/LightFixtures"), TEXT("DF_BossLightFixture") });
+			Buckets.Add({ FixComp, TEXT("DungeonForge_Level/LightFixtures"), TEXT("DF_BossLightFixture"), TEXT("DungeonForgeBossLightFixture") });
 		}
 	}
 
@@ -1786,6 +1895,10 @@ void ADungeonForgeActor::BakeToStaticMeshActors()
 				SMC->SetCastShadow(bShadows);
 				SMC->SetCollisionProfileName(CollisionProfile);
 				Baked->Tags.AddUnique(TEXT("DungeonForgeEditable"));
+				if (!Bucket.ExtraTag.IsNone())
+				{
+					Baked->Tags.AddUnique(Bucket.ExtraTag);
+				}
 				LabelCounter++;
 #if WITH_EDITOR
 				Baked->SetActorLabel(FString::Printf(TEXT("%s_%d"), Bucket.Prefix, LabelCounter));
@@ -1799,6 +1912,124 @@ void ADungeonForgeActor::BakeToStaticMeshActors()
 	}
 
 	UE_LOG(LogDungeonForge, Log, TEXT("DungeonForge: Baked %d individually editable StaticMeshActors into DungeonForge_Level/*."), BakedCount);
+}
+
+void ADungeonForgeActor::ClearBakedLightFixtures(bool bBossFixtures)
+{
+	UWorld* World = GetWorld();
+	const FName TargetTag = bBossFixtures ? FName(TEXT("DungeonForgeBossLightFixture")) : FName(TEXT("DungeonForgeCorridorLightFixture"));
+	for (int32 i = BakedMeshActors.Num() - 1; i >= 0; --i)
+	{
+		AActor* Act = BakedMeshActors[i].Get();
+		if (!IsValid(Act))
+		{
+			BakedMeshActors.RemoveAtSwap(i);
+			continue;
+		}
+		if (Act->ActorHasTag(TargetTag))
+		{
+#if WITH_EDITOR
+			if (World && !World->IsGameWorld())
+			{
+				World->EditorDestroyActor(Act, true);
+			}
+			else
+#endif
+			{
+				Act->Destroy();
+			}
+			BakedMeshActors.RemoveAtSwap(i);
+		}
+	}
+}
+
+void ADungeonForgeActor::BakeLightFixtureISMCs(bool bBossFixtures)
+{
+	UWorld* World = GetWorld();
+	if (!World) return;
+
+	const FName TargetTag = bBossFixtures ? FName(TEXT("DungeonForgeBossLightFixture")) : FName(TEXT("DungeonForgeCorridorLightFixture"));
+	const TCHAR* Prefix = bBossFixtures ? TEXT("DF_BossLightFixture") : TEXT("DF_LightFixture");
+	TArray<UInstancedStaticMeshComponent*> Comps;
+	if (bBossFixtures)
+	{
+		for (UInstancedStaticMeshComponent* FixComp : ExtraLightFixtureISMCs)
+		{
+			if (FixComp) Comps.Add(FixComp);
+		}
+	}
+	else if (LightFixtureISMC)
+	{
+		Comps.Add(LightFixtureISMC);
+	}
+
+	int32 Counter = 0;
+	for (UInstancedStaticMeshComponent* Comp : Comps)
+	{
+		UStaticMesh* Mesh = Comp ? Comp->GetStaticMesh() : nullptr;
+		if (!Mesh) continue;
+		const int32 NumMats = Comp->GetNumMaterials();
+		const bool bShadows = Comp->CastShadow;
+		const FName CollisionProfile = Comp->GetCollisionProfileName();
+		const int32 Count = Comp->GetInstanceCount();
+
+		for (int32 i = 0; i < Count; ++i)
+		{
+			FTransform WorldT;
+			Comp->GetInstanceTransform(i, WorldT, true);
+
+			FActorSpawnParameters Params;
+			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			if (AStaticMeshActor* Baked = World->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), WorldT, Params))
+			{
+				UStaticMeshComponent* SMC = Baked->GetStaticMeshComponent();
+				SMC->SetStaticMesh(Mesh);
+				for (int32 m = 0; m < NumMats; ++m)
+				{
+					if (UMaterialInterface* Mat = Comp->GetMaterial(m))
+					{
+						SMC->SetMaterial(m, Mat);
+					}
+				}
+				SMC->SetCastShadow(bShadows);
+				SMC->SetCollisionProfileName(CollisionProfile);
+				Baked->Tags.AddUnique(TEXT("DungeonForgeEditable"));
+				Baked->Tags.AddUnique(TargetTag);
+				Counter++;
+#if WITH_EDITOR
+				Baked->SetActorLabel(FString::Printf(TEXT("%s_%d"), Prefix, Counter));
+				Baked->SetFolderPath(FName(TEXT("DungeonForge_Level/LightFixtures")));
+#endif
+				BakedMeshActors.Add(Baked);
+			}
+		}
+		Comp->ClearInstances();
+	}
+}
+
+void ADungeonForgeActor::UpdateISMCTelemetry()
+{
+	int32 Instances = 0;
+	int32 Batches = 0;
+	auto CountComp = [&](UInstancedStaticMeshComponent* C)
+	{
+		if (C && C->GetInstanceCount() > 0)
+		{
+			Instances += C->GetInstanceCount();
+			Batches++;
+		}
+	};
+	CountComp(FloorISMC);
+	CountComp(CeilingISMC);
+	CountComp(WallISMC);
+	CountComp(PillarISMC);
+	CountComp(DoorwayISMC);
+	CountComp(LightFixtureISMC);
+	for (UInstancedStaticMeshComponent* C : ExtraVariantISMCs) CountComp(C);
+	for (UInstancedStaticMeshComponent* C : ExtraLightFixtureISMCs) CountComp(C);
+
+	CachedLayout.Stats.TotalISMInstances = Instances;
+	CachedLayout.Stats.DrawCallComponents = Batches;
 }
 
 void ADungeonForgeActor::DetachBakedActors()

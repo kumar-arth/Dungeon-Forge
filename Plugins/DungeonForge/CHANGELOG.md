@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.1 — Unreal Engine 5.9
+- **Fixed ceiling plane double-rotation:** Moved the default `180°` pitch rotation into the BasicShapes Plane fallback inside `ResolveSlot()` and removed the fragile `Contains("Plane")` check in `Build3DGeometry()`, preventing flipped ceilings when using `UDungeonThemeDataAsset` or custom meshes containing `"Plane"` in their name.
+- **Fixed `+ Override Volume` empty brush:** Initialized spawned `ADungeonOverrideVolume` actors with a `UCubeBuilder` brush via `UActorFactory::CreateBrushForVolumeActor()` so volumes have usable bounds immediately.
+- **Fixed actor/component tracking across save/reload:** Removed `Transient` from tracked actor/ISMC arrays and `CachedBossConfigOrder` so `Generate`, `Clear`, `Bake`, and light updates do not orphan duplicates after reopening a level.
+- **Fixed Boss Mode sector stitching:** Updated `StitchDisconnectedComponentsBFS()` to accept a per-sector `SeedCell` anchor so sectors `1+` stitch disconnected pockets caused by `ADungeonOverrideVolume` blockers.
+- **Fixed decorative wall slot indexing & implemented `SelectionWeight`:** Compacted `ActiveDecSlots` alongside `DecISMCs`/`DecMeshes` and added weighted random selection for decorative walls and dead-end props.
+- **Improved Editor lighting & Studio tab UX:** Added `PostEditChangeChainProperty()` support for nested `BossRooms` lighting fields, prevented stale baked light fixtures when rebuilding lights with `bSpawnAsIndividualActors`, clamped Override Volume bounds to odd-rounded `EffectiveGrid`, added `Static` mobility to dynamic variant ISMCs, updated boss skeletal preview to use `SetSkeletalMeshAsset()` + pre-register root attachment, included light fixtures in ISMC telemetry, added `Modify()` / `FScopedTransaction` + canvas `Invalidate()` calls in `SDungeonForgeTab`, and stopped `ApplySettingsToActor()` from overwriting sibling `BossRooms[i]` meshes.
+- **Added regression test:** `DungeonForge.Solver.BossModeOverrideVolumeBlockers` (7/7 solver tests passing).
+- **Packaging polish:** Added plugin `Icon128.png`, populated `.uplugin` URLs, packaged `README.md`/`CHANGELOG.md` via `FilterPlugin.ini`, and cleaned up host `DefaultGame.ini` project name.
+
 ## 1.2.0 — Unreal Engine 5.9
 - **Mandatory Boss-Room Chains:** Replaced free-placed boss rooms with sealed serpentine sector partitioning so players must pass through every boss room (`Start → S0 → Boss 0 → … → Exit`), with zero bypass paths.
 - **Strictly 1 Entry + 1 Exit per Boss Room:** Protected boss room 1-tile wall rings during DFS carving, BFS stitching, and doorway connection passes. Added strict perimeter opening and BFS cut-test assertions to `DungeonForge.Solver.OptInBossRooms`.
