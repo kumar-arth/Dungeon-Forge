@@ -11,7 +11,6 @@
 
 ## Demo
 
-![DungeonForge Live 2D Preview, BFS Heatmap, Chokepoints, and 2D-to-3D Build](https://raw.githubusercontent.com/kumar-arth/Dungeon-Forge/main/docs/DungeonForge_README_Preview.gif)
 
 https://github.com/user-attachments/assets/2504ff69-443e-44ef-9494-c0cfa437e71f
 
