@@ -9,6 +9,16 @@
 
 ---
 
+## Demo
+
+![DungeonForge Live 2D Preview, BFS Heatmap, Chokepoints, and 2D-to-3D Build](docs/DungeonForge_README_Preview.gif)
+
+**[Watch the full 54-second 1080p demo video (`docs/DungeonForge_Demo.mp4`)](docs/DungeonForge_Demo.mp4)** — covers live Slate 2D parameter tuning, modular boss rooms (1–4 arenas), BFS pacing heatmap & Tarjan chokepoints, sub-millisecond seed rolling, side-by-side 2D → 3D generation, procedural lighting, and Play-In-Editor verification.
+
+> **Captured Benchmark (33×33 Grid · 4 Boss Arenas):** `2D Solve: 0.13 ms` · `3D Build: 113.45 ms` · `2,973 ISM Instances (3 batches)` · `BFS Path Verified: YES`
+
+---
+
 ## Requirements
 
 - **Unreal Engine:** 5.9.0 (Win64)
@@ -94,7 +104,12 @@ Then copy `<OUTPUT_DIR>\DungeonForge` into either:
   - `PreserveManualGeometry`: skips procedural spawning inside the volume.
   - `BlockMazeCarving`: treats intersecting tiles as impassable blockers and routes around them.
 
-### 5. Graph Analytics & Native UE5 PCG Bridge
+### 5. Automatic Custom Mesh Fitting & Material Handling
+- **`bAutoFitToTile`** automatically scales and centers modular `Floor`, `Ceiling`, `Wall`, and `Pillar` assets — including corner-pivoted meshes and wall assets authored along either `+X` or `+Y` (auto-rotated `+90°` Yaw with matched torch wall-thickness offsets).
+- Switching away from engine fallback shapes clears stale override materials (`EmptyOverrideMaterials()`), preserving authored multi-slot materials on custom kits.
+- All core and dynamic ISMCs are `Movable` and attached to `RootScene` so dragging `ADungeonForgeActor` keeps geometry and spawned lights locked together.
+
+### 6. Graph Analytics & Native UE5 PCG Bridge
 - **BFS Pacing Heatmap** & **Iterative Tarjan Chokepoint Analyzer** in both the 2D Studio Canvas and the 3D Viewport Visualizer (`FDungeonForgeVisualizer`).
 - **Custom C++ UE5 PCG Node (`DungeonForge: Sample Maze Layout`):** outputs `UPCGBasePointData` tagged with `CellType`, `NormalizedStartDist`, `IsDeadEnd`, and `IsChokepoint`.
 

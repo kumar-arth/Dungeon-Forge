@@ -27,7 +27,7 @@ ADungeonForgeActor::ADungeonForgeActor()
 	{
 		UInstancedStaticMeshComponent* Comp = CreateDefaultSubobject<UInstancedStaticMeshComponent>(Name);
 		Comp->SetupAttachment(RootScene);
-		Comp->SetMobility(EComponentMobility::Static);
+		Comp->SetMobility(EComponentMobility::Movable);
 		return Comp;
 	};
 
@@ -616,7 +616,11 @@ UStaticMesh* ADungeonForgeActor::LoadMeshAndAssignISMC(UInstancedStaticMeshCompo
 {
 	if (!ISMC || !Slot.IsValid())
 	{
-		if (ISMC) ISMC->SetStaticMesh(nullptr);
+		if (ISMC)
+		{
+			ISMC->EmptyOverrideMaterials();
+			ISMC->SetStaticMesh(nullptr);
+		}
 		return nullptr;
 	}
 
@@ -629,6 +633,11 @@ UStaticMesh* ADungeonForgeActor::LoadMeshAndAssignISMC(UInstancedStaticMeshCompo
 		{
 			ISMC->SetMaterial(0, Mat);
 		}
+	}
+	else
+	{
+		// Clear stale fallback/previous material overrides so the mesh uses its own authored materials
+		ISMC->EmptyOverrideMaterials();
 	}
 	return LoadedMesh;
 }
@@ -645,12 +654,16 @@ FTransform ADungeonForgeActor::ComputeFittedTransform(
 {
 	FVector Scale = Slot.CustomScale;
 	FVector PivotFix = FVector::ZeroVector;
+	FRotator EffectiveRotOffset = Slot.RotationOffset;
+	bool bCenterXYPivot = false;
+	FVector LocalCenter = FVector::ZeroVector;
 
 	if (Slot.bAutoFitToTile && LoadedMesh)
 	{
 		const FBox Box = LoadedMesh->GetBoundingBox();
 		const FVector Size = Box.GetSize().ComponentMax(FVector(1.0f));
 		const FVector MinBounds = Box.Min;
+		LocalCenter = Box.GetCenter();
 
 		if (bIsFloor)
 		{
@@ -667,6 +680,7 @@ FTransform ADungeonForgeActor::ComputeFittedTransform(
 			{
 				PivotFix.Z = -(MinBounds.Z * Scale.Z);
 			}
+			bCenterXYPivot = true;
 		}
 		else if (bIsCeiling)
 		{
@@ -678,18 +692,35 @@ FTransform ADungeonForgeActor::ComputeFittedTransform(
 				Scale.Z *= (TargetThickness / Size.Z);
 			}
 			PivotFix.Z = -(MinBounds.Z * Scale.Z);
+			bCenterXYPivot = true;
 		}
 		else if (bIsWall)
 		{
-			Scale.X *= (TileSize / Size.X);
-			// Keep slender wall thickness even when using a 100cm cube fallback
-			if (Size.Y >= 80.0f)
+			// Support wall assets authored along either +X (default) or +Y (e.g. modular packs)
+			const bool bWallAlongY = (Size.Y > Size.X * 1.5f);
+			if (bWallAlongY)
 			{
-				const float TargetWallThickness = FMath::Min(40.0f, TileSize * 0.10f);
-				Scale.Y *= (TargetWallThickness / Size.Y);
+				Scale.Y *= (TileSize / Size.Y);
+				if (Size.X >= 80.0f)
+				{
+					const float TargetWallThickness = FMath::Min(40.0f, TileSize * 0.10f);
+					Scale.X *= (TargetWallThickness / Size.X);
+				}
+				EffectiveRotOffset.Yaw += 90.0f;
+			}
+			else
+			{
+				Scale.X *= (TileSize / Size.X);
+				// Keep slender wall thickness even when using a 100cm cube fallback
+				if (Size.Y >= 80.0f)
+				{
+					const float TargetWallThickness = FMath::Min(40.0f, TileSize * 0.10f);
+					Scale.Y *= (TargetWallThickness / Size.Y);
+				}
 			}
 			Scale.Z *= (WallHeight / Size.Z);
 			PivotFix.Z = -(MinBounds.Z * Scale.Z);
+			bCenterXYPivot = true;
 		}
 		else if (bIsPillar)
 		{
@@ -701,11 +732,15 @@ FTransform ADungeonForgeActor::ComputeFittedTransform(
 			}
 			Scale.Z *= (WallHeight / Size.Z);
 			PivotFix.Z = -(MinBounds.Z * Scale.Z);
+			bCenterXYPivot = true;
 		}
 	}
 
-	const FRotator FinalRot = BaseRot + Slot.RotationOffset;
-	const FVector FinalLoc = BaseLocalPos + PivotFix + FinalRot.RotateVector(Slot.LocationOffset);
+	const FRotator FinalRot = BaseRot + EffectiveRotOffset;
+	const FVector XYCenterFix = bCenterXYPivot
+		? -FinalRot.RotateVector(FVector(LocalCenter.X * Scale.X, LocalCenter.Y * Scale.Y, 0.0f))
+		: FVector::ZeroVector;
+	const FVector FinalLoc = BaseLocalPos + PivotFix + XYCenterFix + FinalRot.RotateVector(Slot.LocationOffset);
 	return FTransform(FinalRot, FinalLoc, Scale);
 }
 
@@ -775,7 +810,7 @@ void ADungeonForgeActor::Build3DGeometry()
 		if (!DecSlots[i].IsValid()) continue;
 		UInstancedStaticMeshComponent* Comp = NewObject<UInstancedStaticMeshComponent>(this);
 		Comp->SetupAttachment(RootScene);
-		Comp->SetMobility(EComponentMobility::Static);
+		Comp->SetMobility(EComponentMobility::Movable);
 		Comp->RegisterComponent();
 		if (UStaticMesh* M = LoadMeshAndAssignISMC(Comp, DecSlots[i]))
 		{
@@ -807,7 +842,7 @@ void ADungeonForgeActor::Build3DGeometry()
 		if (!PropSlots[i].IsValid()) continue;
 		UInstancedStaticMeshComponent* Comp = NewObject<UInstancedStaticMeshComponent>(this);
 		Comp->SetupAttachment(RootScene);
-		Comp->SetMobility(EComponentMobility::Static);
+		Comp->SetMobility(EComponentMobility::Movable);
 		Comp->RegisterComponent();
 		if (UStaticMesh* M = LoadMeshAndAssignISMC(Comp, PropSlots[i]))
 		{
@@ -1013,18 +1048,32 @@ float ADungeonForgeActor::GetEffectiveWallHalfThickness() const
 		WallOverride, ThemeAsset ? &ThemeAsset->WallMesh : nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
 	const FVector Size = WallISMC->GetStaticMesh()->GetBoundingBox().GetSize();
 	FVector Scale = WallSlot.CustomScale;
+	float EffectiveYaw = WallSlot.RotationOffset.Yaw;
 	if (WallSlot.bAutoFitToTile)
 	{
 		const FVector SafeSize = Size.ComponentMax(FVector(1.0f));
-		Scale.X *= (TileSize / SafeSize.X);
-		if (Size.Y >= 80.0f)
+		const bool bWallAlongY = (SafeSize.Y > SafeSize.X * 1.5f);
+		if (bWallAlongY)
 		{
-			Scale.Y *= (FallbackThickness / SafeSize.Y);
+			Scale.Y *= (TileSize / SafeSize.Y);
+			if (Size.X >= 80.0f)
+			{
+				Scale.X *= (FallbackThickness / SafeSize.X);
+			}
+			EffectiveYaw += 90.0f;
+		}
+		else
+		{
+			Scale.X *= (TileSize / SafeSize.X);
+			if (Size.Y >= 80.0f)
+			{
+				Scale.Y *= (FallbackThickness / SafeSize.Y);
+			}
 		}
 	}
 	const float ScaledX = FMath::Max(1.0f, Size.X * FMath::Abs(Scale.X));
 	const float ScaledY = FMath::Max(1.0f, Size.Y * FMath::Abs(Scale.Y));
-	const float YawRad = FMath::DegreesToRadians(WallSlot.RotationOffset.Yaw);
+	const float YawRad = FMath::DegreesToRadians(EffectiveYaw);
 	const float ProjectedThickness = FMath::Abs(FMath::Cos(YawRad)) * ScaledY + FMath::Abs(FMath::Sin(YawRad)) * ScaledX;
 	return FMath::Clamp(ProjectedThickness, 1.0f, TileSize * 0.45f) * 0.5f;
 }
@@ -1441,7 +1490,7 @@ UInstancedStaticMeshComponent* ADungeonForgeActor::GetOrCreateFixtureISMC(const 
 
 	UInstancedStaticMeshComponent* NewComp = NewObject<UInstancedStaticMeshComponent>(this);
 	NewComp->SetupAttachment(RootScene);
-	NewComp->SetMobility(EComponentMobility::Static);
+	NewComp->SetMobility(EComponentMobility::Movable);
 	NewComp->SetCastShadow(false);
 	NewComp->SetStaticMesh(MeshObj);
 	if (MatObj)
