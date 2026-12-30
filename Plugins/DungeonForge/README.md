@@ -11,9 +11,12 @@
 
 ## Demo
 
-![DungeonForge Live 2D Preview, BFS Heatmap, Chokepoints, and 2D-to-3D Build](https://raw.githubusercontent.com/kumar-arth/Dungeon-Forge/main/docs/DungeonForge_README_Preview.gif)
 
-**[Watch the full 54-second 1080p demo video (`docs/DungeonForge_Demo.mp4`)](https://github.com/kumar-arth/Dungeon-Forge/blob/main/docs/DungeonForge_Demo.mp4)** — covers live Slate 2D parameter tuning, modular boss rooms (1–4 arenas), BFS pacing heatmap & Tarjan chokepoints, sub-millisecond seed rolling, side-by-side 2D → 3D generation, procedural lighting, and Play-In-Editor verification.
+https://github.com/user-attachments/assets/2504ff69-443e-44ef-9494-c0cfa437e71f
+
+
+
+
 
 > **Captured Benchmark (33×33 Grid · 4 Boss Arenas):** `2D Solve: 0.13 ms` · `3D Build: 113.45 ms` · `2,973 ISM Instances (3 batches)` · `BFS Path Verified: YES`
 
